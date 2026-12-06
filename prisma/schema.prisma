@@ -1,0 +1,55 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["imo_private"]
+}
+
+model Account {
+  id          String       @id @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  memberships Membership[]
+
+  @@map("accounts")
+  @@schema("imo_private")
+}
+
+model Family {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt    DateTime?    @map("closed_at") @db.Timestamptz(6)
+  memberships Membership[]
+
+  @@map("families")
+  @@schema("imo_private")
+}
+
+model Membership {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId String     @map("account_id") @db.Uuid
+  familyId  String     @map("family_id") @db.Uuid
+  role      FamilyRole
+  startedAt DateTime   @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt   DateTime?  @map("ended_at") @db.Timestamptz(6)
+  account   Account    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  family    Family     @relation(fields: [familyId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@index([familyId])
+  @@unique([accountId], map: "memberships_active_account_key", where: { endedAt: null })
+  @@unique([familyId], map: "memberships_active_admin_key", where: { endedAt: null, role: "ADMIN" })
+  @@map("memberships")
+  @@schema("imo_private")
+}
+
+enum FamilyRole {
+  ADMIN
+  MEMBER
+
+  @@map("family_role")
+  @@schema("imo_private")
+}

@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+
+function databaseClient(variable) {
+  const connectionString = process.env[variable];
+  if (!connectionString) throw new Error(`Set ${variable} in the verification shell.`);
+  return new Client({ connectionString, connectionTimeoutMillis: 5_000 });
+}
+
+async function verifyRole(client, role, schemaUsage) {
+  const { rows } = await client.query(`
+    select current_user as role, rolbypassrls, rolsuper, rolcreatedb, rolcreaterole,
+           has_schema_privilege('imo_private', 'USAGE') as schema_usage
+    from pg_roles where rolname = current_user
+  `);
+  assert.deepEqual(rows, [{
+    role,
+    rolbypassrls: false,
+    rolsuper: false,
+    rolcreatedb: false,
+    rolcreaterole: false,
+    schema_usage: schemaUsage,
+  }]);
+}
+
+async function visibleIds(client, table, ids) {
+  const { rows } = await client.query(
+    `select id from imo_private.${table} where id = any($1::uuid[])`,
+    [ids],
+  );
+  return rows.map(({ id }) => id);
+}
+
+async function checkAccount(client, accountId, familyIds, membershipIds, expected) {
+  await client.query("begin");
+  try {
+    await client.query("select set_config('imo.account_id', $1, true)", [accountId]);
+    assert.deepEqual(await visibleIds(client, "families", familyIds), expected.families);
+    assert.deepEqual(await visibleIds(client, "memberships", membershipIds), expected.memberships);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  }
+}
+
+async function verify() {
+  const migrator = databaseClient("DIRECT_DATABASE_URL");
+  const runtime = databaseClient("DATABASE_URL");
+  const importer = databaseClient("IMPORTER_DATABASE_URL");
+  const worker = databaseClient("WORKER_DATABASE_URL");
+  const clients = [migrator, runtime, importer, worker];
+  const accountIds = [randomUUID(), randomUUID()];
+  const familyIds = [randomUUID(), randomUUID()];
+  const membershipIds = [randomUUID(), randomUUID()];
+
+  try {
+    await Promise.all(clients.map((client) => client.connect()));
+    await verifyRole(migrator, "imo_migrator", true);
+    await verifyRole(runtime, "imo_app", true);
+    await verifyRole(importer, "imo_importer", false);
+    await verifyRole(worker, "imo_worker", false);
+
+    const { rows: [access] } = await runtime.query(`
+      select row_security_active('imo_private.families'::regclass) as rls_active,
+             has_table_privilege('imo_private.families', 'INSERT, UPDATE, DELETE') as can_write,
+             has_schema_privilege('imo_private', 'CREATE') as can_create
+    `);
+    assert.deepEqual(access, { rls_active: true, can_write: false, can_create: false });
+
+    await migrator.query("begin");
+    try {
+      await migrator.query(
+        "insert into imo_private.accounts (id) select unnest($1::uuid[])",
+        [accountIds],
+      );
+      await migrator.query(
+        "insert into imo_private.families (id) select unnest($1::uuid[])",
+        [familyIds],
+      );
+      await migrator.query(
+        `insert into imo_private.memberships (id, account_id, family_id, role)
+         select *, 'ADMIN'::imo_private.family_role
+         from unnest($1::uuid[], $2::uuid[], $3::uuid[])`,
+        [membershipIds, accountIds, familyIds],
+      );
+      await migrator.query("commit");
+    } catch (error) {
+      await migrator.query("rollback");
+      throw error;
+    }
+
+    try {
+      assert.deepEqual(await visibleIds(runtime, "families", familyIds), []);
+      for (const index of [0, 1]) {
+        await checkAccount(runtime, accountIds[index], familyIds, membershipIds, {
+          families: [familyIds[index]], memberships: [membershipIds[index]],
+        });
+      }
+      assert.deepEqual(await visibleIds(runtime, "families", familyIds), []);
+
+      await migrator.query(
+        "update imo_private.memberships set ended_at = now() where id = $1",
+        [membershipIds[0]],
+      );
+      await checkAccount(runtime, accountIds[0], familyIds, membershipIds, {
+        families: [], memberships: [],
+      });
+    } finally {
+      await migrator.query("begin");
+      try {
+        await migrator.query("delete from imo_private.memberships where id = any($1::uuid[])", [membershipIds]);
+        await migrator.query("delete from imo_private.families where id = any($1::uuid[])", [familyIds]);
+        await migrator.query("delete from imo_private.accounts where id = any($1::uuid[])", [accountIds]);
+        await migrator.query("commit");
+      } catch (error) {
+        await migrator.query("rollback");
+        throw error;
+      }
+    }
+  } finally {
+    await Promise.all(clients.map((client) => client.end()));
+  }
+}
+
+try {
+  await verify();
+  console.log("Passed role separation, family RLS, transaction context reset, and membership revocation.");
+} catch (error) {
+  console.error(`Database verification failed. ${error.code ?? error.message}`);
+  process.exitCode = 1;
+}
