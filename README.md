@@ -61,7 +61,7 @@ Copy-Item .env.example .env.local
 | `NEXT_PUBLIC_SUPABASE_URL` | Public Supabase project URL for Auth. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public Supabase publishable key for Auth. |
 
-Use the values for the relevant environment and keep filled-in `.env.local` files out of version control. Follow the environment guide to set up Supabase, run migrations and verify database and Storage access. [Environment setup](../docs/environments.md)
+Use the values for the relevant environment and keep filled-in `.env.local` files out of version control. Follow the environment guide to set up Supabase, run migrations and verify database and Storage access. On Vercel, `npm run build` applies migrations when the deployment environment sets `DIRECT_DATABASE_URL`. [Environment setup](../docs/environments.md) · [Migrations during Vercel builds](../docs/environments.md#apply-migrations-during-vercel-builds)
 
 ## Vercel
 
