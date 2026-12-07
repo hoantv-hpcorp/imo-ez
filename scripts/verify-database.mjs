@@ -59,8 +59,20 @@ async function verify() {
     await Promise.all(clients.map((client) => client.connect()));
     await verifyRole(migrator, "imo_migrator", true);
     await verifyRole(runtime, "imo_app", true);
-    await verifyRole(importer, "imo_importer", false);
+    const { rows: [{ catalog_installed: catalogInstalled }] } = await migrator.query(
+      "select to_regclass('imo_private.paper_versions') is not null as catalog_installed",
+    );
+    await verifyRole(importer, "imo_importer", catalogInstalled);
     await verifyRole(worker, "imo_worker", false);
+    if (catalogInstalled) {
+      const { rows: [permissions] } = await importer.query(`
+        select has_table_privilege('imo_private.paper_versions', 'INSERT') as can_import,
+               has_table_privilege('imo_private.families', 'SELECT, INSERT, UPDATE, DELETE') as family_access,
+               has_column_privilege('imo_private.papers', 'locked', 'UPDATE') as can_lock,
+               has_table_privilege('imo_private.content_import_events', 'SELECT') as can_read_audit
+      `);
+      assert.deepEqual(permissions, { can_import: true, family_access: false, can_lock: false, can_read_audit: false });
+    }
 
     const { rows: [access] } = await runtime.query(`
       select row_security_active('imo_private.families'::regclass) as rls_active,

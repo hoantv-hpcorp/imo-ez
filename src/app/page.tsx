@@ -1,8 +1,18 @@
-export default function HomePage() {
-  return (
-    <main>
-      <h1>IMO thật dễ</h1>
-      <p>Luyện đề toán TIMO</p>
-    </main>
-  );
+import { redirect } from "next/navigation";
+import { authConfig, getVerifiedAccount } from "@/lib/supabase";
+import { isUiPreviewEnabled } from "@/lib/ui-preview";
+
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  if (authConfig()) {
+    let account;
+    try {
+      account = await getVerifiedAccount();
+    } catch {
+      redirect("/login?notice=temporary");
+    }
+    redirect(account ? "/family" : "/login");
+  }
+  redirect(isUiPreviewEnabled() ? "/family" : "/login");
 }
