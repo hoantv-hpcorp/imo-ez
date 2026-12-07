@@ -1,5 +1,11 @@
 export type Locale = "vi" | "en";
 
+export const defaultLocale: Locale = "vi";
+
+export function isLocale(value: unknown): value is Locale {
+  return value === "vi" || value === "en";
+}
+
 export const vi = {
   chooseLanguage: "Ngôn ngữ giao diện", vietnamese: "Tiếng Việt", english: "Tiếng Anh",
   welcome: "Luyện đề toán TIMO", openFamily: "Chọn người học", skip: "Đến nội dung chính",

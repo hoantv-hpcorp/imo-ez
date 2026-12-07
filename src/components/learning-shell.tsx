@@ -184,6 +184,7 @@ export function ParentPage({ learnerId, section, settingsPanel }: {
   const learner = learnerId ? learners.find((profile) => profile.id === learnerId) : learners[0];
   if (live && section === "settings" && !learner && !learnerId) {
     return <main className="welcome-screen"><div className="welcome-card card">
+      <LanguageSwitch locale={locale} />
       <Brand />
       <h1>{m.settings}</h1>
       <Link className="button button-primary" href="/family">{m.backToFamily}</Link>

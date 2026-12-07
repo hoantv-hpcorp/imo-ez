@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import "@fontsource-variable/lexend";
 import "@fontsource-variable/baloo-2";
 import { getLocale } from "@/lib/locale";
-import { isUiPreviewEnabled } from "@/lib/ui-preview";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -11,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const locale = isUiPreviewEnabled() ? await getLocale() : "vi";
+  const locale = await getLocale();
   return (
     <html lang={locale}>
       <body>{children}</body>
