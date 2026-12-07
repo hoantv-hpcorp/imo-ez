@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ClientApiError, mutate, readApi, recoverFamilyAccess } from "@/lib/client-api";
 import type { Locale } from "@/lib/messages";
@@ -141,6 +141,9 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   const [saveIssue, setSaveIssue] = useState<SaveIssue>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [finalizedNotice, setFinalizedNotice] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveBlocked, setLeaveBlocked] = useState(false);
+  const router = useRouter();
 
   const [translationOpen, setTranslationOpen] = useState(true);
   const [hintStepIndex, setHintStepIndex] = useState<number | null>(null);
@@ -160,6 +163,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   const staleSnapshotRef = useRef<AttemptSnapshot | null>(null);
   const textTimerRef = useRef<number | null>(null);
   const savingRef = useRef(false);
+  const flightRef = useRef<Promise<void> | null>(null);
   const rerunAfterFlightRef = useRef(false);
   const editGenRef = useRef(0);
   const activeSpeechRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -221,7 +225,45 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     };
   }
 
-  async function flushSaves() {
+  function flushSaves(): Promise<void> {
+    if (flightRef.current) {
+      rerunAfterFlightRef.current = true;
+      return flightRef.current;
+    }
+    const run = runSaveLoop().finally(() => {
+      if (flightRef.current === run) flightRef.current = null;
+    });
+    flightRef.current = run;
+    return run;
+  }
+
+  /** Sends pending edits now and waits for acknowledgement. Resolves true when nothing remains unsaved. */
+  async function settleSaves(): Promise<boolean> {
+    if (textTimerRef.current !== null) {
+      window.clearTimeout(textTimerRef.current);
+      textTimerRef.current = null;
+    }
+    for (let round = 0; round < 2; round += 1) {
+      if (!flightRef.current && !computePendingDiff().hasChanges) break;
+      await flushSaves();
+    }
+    return !flightRef.current && !computePendingDiff().hasChanges;
+  }
+
+  async function leaveAttempt() {
+    if (leaving) return;
+    setLeaving(true);
+    const saved = await settleSaves();
+    if (saved) {
+      router.push(`/learn/${snapshot.learnerId}`);
+      return;
+    }
+    setLeaving(false);
+    setLeaveBlocked(true);
+    if (!breakDialogRef.current?.open) breakDialogRef.current?.showModal();
+  }
+
+  async function runSaveLoop() {
     if (savingRef.current) {
       rerunAfterFlightRef.current = true;
       return;
@@ -405,6 +447,39 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     return () => {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot.attemptId]);
+
+  useEffect(() => {
+    function sendPendingWithKeepalive() {
+      if (savingRef.current) return;
+      const diff = computePendingDiff();
+      if (!diff.hasChanges) return;
+      void fetch(`/api/attempts/${snapshot.attemptId}`, {
+        method: "PATCH",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: committedRef.current.revision,
+          ...(diff.currentQuestionId ? { currentQuestionId: diff.currentQuestionId } : {}),
+          ...(diff.edits.length > 0 ? { edits: diff.edits } : {}),
+        }),
+      }).catch(() => undefined);
+    }
+
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (textTimerRef.current === null && !savingRef.current && !computePendingDiff().edits.length) return;
+      event.preventDefault();
+      event.returnValue = "";
+    }
+
+    window.addEventListener("pagehide", sendPendingWithKeepalive);
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("pagehide", sendPendingWithKeepalive);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      sendPendingWithKeepalive();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.attemptId]);
@@ -685,13 +760,15 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
               <Icon name="close" />
             </button>
           ) : (
-            <Link
-              href={`/learn/${snapshot.learnerId}`}
+            <button
+              type="button"
               className="button button-icon"
               aria-label={m.exit}
+              disabled={leaving}
+              onClick={() => void leaveAttempt()}
             >
               <Icon name="close" />
-            </Link>
+            </button>
           )}
         </div>
       </header>
@@ -1023,13 +1100,35 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
         </div>
       </footer>
 
-      <dialog ref={breakDialogRef} className="modal" aria-labelledby="break-title">
-        <h2 id="break-title">{isMock ? pm.leaveMockTitle : pm.pauseTitle}</h2>
-        <p>{isMock ? pm.leaveMockBody : pm.pauseBody}</p>
+      <dialog
+        ref={breakDialogRef}
+        className="modal"
+        aria-labelledby="break-title"
+        onClose={() => setLeaveBlocked(false)}
+      >
+        <h2 id="break-title">
+          {leaveBlocked ? pm.leaveUnsavedTitle : isMock ? pm.leaveMockTitle : pm.pauseTitle}
+        </h2>
+        <p>{leaveBlocked ? pm.leaveUnsavedBody : isMock ? pm.leaveMockBody : pm.pauseBody}</p>
         <div className="modal-actions">
-          <Link className="button button-line" href={`/learn/${snapshot.learnerId}`}>
-            {pm.backToHome}
-          </Link>
+          {leaveBlocked ? (
+            <button
+              type="button"
+              className="button button-line"
+              onClick={() => router.push(`/learn/${snapshot.learnerId}`)}
+            >
+              {pm.leaveAnywayAction}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button button-line"
+              disabled={leaving}
+              onClick={() => void leaveAttempt()}
+            >
+              {leaving ? pm.savingState : pm.backToHome}
+            </button>
+          )}
           <button
             type="button"
             className="button button-primary"
