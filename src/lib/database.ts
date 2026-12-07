@@ -2,6 +2,7 @@ import "server-only";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Prisma } from "@/generated/prisma/client";
+import type { VerifiedAccount } from "./supabase";
 
 let prisma: PrismaClient | undefined;
 
@@ -28,11 +29,12 @@ function getPrisma() {
 
 // Call with a verified Supabase account ID. Request data is not an identity source.
 export function withAccountTransaction<Result>(
-  verifiedAccountId: string,
+  account: VerifiedAccount,
   work: (transaction: Prisma.TransactionClient) => Promise<Result>,
 ): Promise<Result> {
   return getPrisma().$transaction(async (transaction) => {
-    await transaction.$queryRaw`select set_config('imo.account_id', ${verifiedAccountId}, true)`;
+    await transaction.$queryRaw`select set_config('imo.account_id', ${account.id}, true),
+      set_config('imo.verified_email', ${account.email}, true)`;
     return work(transaction);
   });
 }

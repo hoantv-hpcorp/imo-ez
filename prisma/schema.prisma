@@ -10,19 +10,23 @@ datasource db {
 }
 
 model Account {
-  id          String       @id @db.Uuid
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  memberships Membership[]
+  id            String                @id @db.Uuid
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  memberships   Membership[]
+  familyActions FamilyActionReceipt[]
 
   @@map("accounts")
   @@schema("imo_private")
 }
 
 model Family {
-  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  closedAt    DateTime?    @map("closed_at") @db.Timestamptz(6)
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt    DateTime?             @map("closed_at") @db.Timestamptz(6)
   memberships Membership[]
+  learners    Learner[]
+  invitations Invitation[]
+  actions     FamilyActionReceipt[]
 
   @@map("families")
   @@schema("imo_private")
@@ -38,10 +42,10 @@ model Membership {
   account   Account    @relation(fields: [accountId], references: [id], onDelete: Restrict)
   family    Family     @relation(fields: [familyId], references: [id], onDelete: Restrict)
 
-  @@index([accountId])
-  @@index([familyId])
   @@unique([accountId], map: "memberships_active_account_key", where: { endedAt: null })
   @@unique([familyId], map: "memberships_active_admin_key", where: { endedAt: null, role: "ADMIN" })
+  @@index([accountId])
+  @@index([familyId])
   @@map("memberships")
   @@schema("imo_private")
 }
@@ -54,6 +58,54 @@ enum FamilyRole {
   @@schema("imo_private")
 }
 
+model Learner {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId    String   @map("family_id") @db.Uuid
+  nickname    String
+  nicknameKey String   @map("nickname_key")
+  grade       Int      @db.SmallInt
+  avatarId    String?  @map("avatar_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  family      Family   @relation(fields: [familyId], references: [id], onDelete: Restrict)
+
+  @@unique([familyId, nicknameKey])
+  @@map("learners")
+  @@schema("imo_private")
+}
+
+model Invitation {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId    String    @map("family_id") @db.Uuid
+  familyLabel String    @map("family_label")
+  emailKey    String    @map("email_key")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedAt  DateTime? @map("accepted_at") @db.Timestamptz(6)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  family      Family    @relation(fields: [familyId], references: [id], onDelete: Restrict)
+
+  @@unique([familyId, emailKey], map: "invitations_pending_email_key", where: { acceptedAt: null, revokedAt: null })
+  @@index([emailKey, expiresAt])
+  @@index([familyId])
+  @@map("invitations")
+  @@schema("imo_private")
+}
+
+model FamilyActionReceipt {
+  accountId   String   @map("account_id") @db.Uuid
+  familyId    String   @map("family_id") @db.Uuid
+  action      String
+  key         String
+  fingerprint String   @db.Char(64)
+  result      Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  family      Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, action, key])
+  @@index([familyId])
+  @@map("family_action_receipts")
+  @@schema("imo_private")
+}
 model Competition {
   code   String  @id
   name   String
