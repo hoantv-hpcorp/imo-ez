@@ -6,6 +6,8 @@ const paths = {
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   chart: <><path d="M4 20V4M4 20h16" /><path d="m7 15 4-4 3 3 5-6" /></>,
   users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6" /></>,
+  lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
   flag: <path d="M5 21V4h11l-2 4 2 4H5" />,
   star: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
   trophy: <><path d="M5 6H2.8v1.7c0 2 1.4 3.6 3.5 3.9M19 6h2.2v1.7c0 2-1.4 3.6-3.5 3.9" strokeWidth="1.6" /><path fill="currentColor" fillRule="evenodd" stroke="none" d="M5.2 3.8h13.6v4c0 3.9-2.4 6.8-5.8 7.6v3h2.2a1.8 1.8 0 0 1 1.8 1.8H7a1.8 1.8 0 0 1 1.8-1.8H11v-3.4c-3.4-.8-5.8-3.7-5.8-7.6v-4ZM12 5.7l1 2.1 2.3.3-1.7 1.6.4 2.3-2-1.1-2 1.1.4-2.3-1.7-1.6 2.3-.3 1-2.1Z" /></>,
