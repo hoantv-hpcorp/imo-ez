@@ -73,10 +73,10 @@ export async function serveAuthorizedMedia(
     });
     if (!attempt) throw new ApiProblem(404, "NOT_FOUND");
 
+    // Solution media and post-submission aids are authorized by parent review and eligible
+    // retry (FR-16, P4/L2), not by an attempt context, so they stay unavailable here.
     const allowedPurposes: string[] = ["QUESTION_SNAPSHOT", "FIGURE", "OPTION"];
-    if (attempt.status !== "IN_PROGRESS") {
-      allowedPurposes.push("HINT_AUDIO", "SOLUTION_FIGURE", "SOLUTION_SNAPSHOT");
-    } else if (attempt.mode === "PRACTICE" && attempt.practiceHintsEnabled) {
+    if (attempt.status === "IN_PROGRESS" && attempt.mode === "PRACTICE" && attempt.practiceHintsEnabled) {
       allowedPurposes.push("HINT_AUDIO");
     }
 
