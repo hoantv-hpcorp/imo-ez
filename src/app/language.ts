@@ -2,17 +2,17 @@
 
 import { cookies } from "next/headers";
 import { localeCookie } from "@/lib/locale";
-import { isUiPreviewEnabled } from "@/lib/ui-preview";
+import { isLocale } from "@/lib/messages";
 
 export async function setLanguage(data: FormData) {
-  if (!isUiPreviewEnabled()) return;
   const locale = data.get("locale");
-  if (locale !== "vi" && locale !== "en") return;
+  if (!isLocale(locale)) return;
 
   (await cookies()).set(localeCookie, locale, {
     path: "/",
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     maxAge: 365 * 24 * 60 * 60,
   });
 }

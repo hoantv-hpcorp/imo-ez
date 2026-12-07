@@ -17,10 +17,9 @@ function secondsUntil(deadline: number) {
   return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
 }
 
-export function LoginForm({ locale, notice, showLanguageSwitch }: {
+export function LoginForm({ locale, notice }: {
   locale: Locale;
   notice?: Notice;
-  showLanguageSwitch: boolean;
 }) {
   const m = authMessages[locale];
   const [email, setEmail] = useState("");
@@ -165,7 +164,7 @@ export function LoginForm({ locale, notice, showLanguageSwitch }: {
           <li><span><Icon name="lock" /></span>{m.heroPasswordless}</li>
         </ul>
       </div>
-      {showLanguageSwitch && <LanguageSwitch locale={locale} />}
+      <LanguageSwitch locale={locale} />
       <section className="login-pane" aria-labelledby="login-title">
         <div className="login-content">
           {destination ? <>
