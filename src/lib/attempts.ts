@@ -769,50 +769,32 @@ export function saveAttempt(
       return buildAttemptSnapshot(tx, moved, now);
     }
 
+    // One statement per edit: an answer-only edit keeps the saved flag and a flag-only edit keeps the saved answer.
     for (const edit of patch.edits) {
-      const existing = await tx.attemptAnswer.findUnique({
+      await tx.attemptAnswer.upsert({
         where: {
           attemptId_questionVersionId: {
             attemptId: attempt.id,
             questionVersionId: edit.questionId,
           },
         },
-        select: { optionId: true, textAnswer: true, flagged: true },
+        update: {
+          ...(edit.hasAnswer ? { optionId: edit.optionId, textAnswer: edit.textAnswer } : {}),
+          ...(edit.hasFlag ? { flagged: edit.flagged } : {}),
+          updatedAt: now,
+        },
+        create: {
+          attemptId: attempt.id,
+          familyId: attempt.familyId,
+          paperVersionId: attempt.paperVersionId,
+          questionVersionId: edit.questionId,
+          optionId: edit.hasAnswer ? edit.optionId : null,
+          textAnswer: edit.hasAnswer ? edit.textAnswer : null,
+          flagged: edit.hasFlag ? edit.flagged : false,
+          updatedAt: now,
+        },
+        select: { questionVersionId: true },
       });
-
-      const nextOptionId = edit.hasAnswer ? edit.optionId : existing?.optionId ?? null;
-      const nextTextAnswer = edit.hasAnswer ? edit.textAnswer : existing?.textAnswer ?? null;
-      const nextFlagged = edit.hasFlag ? edit.flagged : existing?.flagged ?? false;
-
-      if (existing) {
-        await tx.attemptAnswer.update({
-          where: {
-            attemptId_questionVersionId: {
-              attemptId: attempt.id,
-              questionVersionId: edit.questionId,
-            },
-          },
-          data: {
-            optionId: nextOptionId,
-            textAnswer: nextTextAnswer,
-            flagged: nextFlagged,
-            updatedAt: now,
-          },
-        });
-      } else {
-        await tx.attemptAnswer.create({
-          data: {
-            attemptId: attempt.id,
-            familyId: attempt.familyId,
-            paperVersionId: attempt.paperVersionId,
-            questionVersionId: edit.questionId,
-            optionId: nextOptionId,
-            textAnswer: nextTextAnswer,
-            flagged: nextFlagged,
-            updatedAt: now,
-          },
-        });
-      }
     }
 
     const updated = await tx.attempt.update({
