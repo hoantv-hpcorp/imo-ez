@@ -27,5 +27,10 @@ export default async function PreviewLayout({ children }: { children: ReactNode 
     promoted: family.notifications.some(({ kind }) => kind === "AUTO_PROMOTED"),
     transferOffered: family.pendingAdminTransfer?.toMembershipId === family.membership.membershipId,
   };
-  return <PreviewProvider locale={locale} profiles={profiles} notices={notices}>{children}</PreviewProvider>;
+  const parentAccount = {
+    email: account.email,
+    displayName: account.displayName,
+    role: family.membership.role,
+  };
+  return <PreviewProvider locale={locale} profiles={profiles} account={parentAccount} notices={notices}>{children}</PreviewProvider>;
 }

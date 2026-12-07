@@ -3,7 +3,6 @@
 import { useState, type FormEvent } from "react";
 import { authMessages } from "@/lib/auth-messages";
 import { ClientApiError, recoverFamilyAccess } from "@/lib/client-api";
-import { SignOutButton } from "./family-setup";
 import { usePreview, type Learner } from "./preview-context";
 import { FieldError } from "./ui-states";
 
@@ -39,7 +38,7 @@ export function LearnerEdit({ learner }: { learner: Learner }) {
     }
   }
 
-  return <>
+  return (
     <section className="card empty-card">
       <h2>{text.editProfile}</h2>
       <form className="auth-fields" onSubmit={save}>
@@ -57,6 +56,5 @@ export function LearnerEdit({ learner }: { learner: Learner }) {
         <button className="button button-primary" type="submit" disabled={saving}>{saving ? text.checking : text.saveProfile}</button>
       </form>
     </section>
-    <SignOutButton locale={locale} />
-  </>;
+  );
 }

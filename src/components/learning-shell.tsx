@@ -2,12 +2,21 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { authMessages } from "@/lib/auth-messages";
+import type { Locale } from "@/lib/messages";
 import { Brand, LanguageSwitch } from "./branding";
 import { Icon, type IconName } from "./icons";
 import { usePreview, type Learner } from "./preview-context";
 import { RecoveryNotice } from "./ui-states";
-import { SignOutButton } from "./family-setup";
+import { SignOutButton, useSignOut } from "./family-setup";
 import { LearnerEdit } from "./learner-edit";
+
+const graphemes = new Intl.Segmenter("vi", { granularity: "grapheme" });
+
+function initialFor(label: string, locale: Locale) {
+  const first = [...graphemes.segment(label.trim())][0]?.segment ?? "P";
+  return first.toLocaleUpperCase(locale);
+}
 
 const childSections = {
   home: ["home", "home", ""],
@@ -28,6 +37,62 @@ export function SectionUnavailable({ attempt = false }: { attempt?: boolean }) {
 
 type NavigationItem = { key: string; label: string; href: string; icon: IconName };
 
+function ParentAccountCard({ settingsHref }: { settingsHref: string }) {
+  const { locale, m, live, account } = usePreview();
+  const auth = authMessages[locale];
+  const { busy, error, signOut } = useSignOut(live);
+  const label = account ? (account.displayName || account.email) : m.sampleParent;
+  const avatarTone = account?.role === "MEMBER" ? "sky" : "leaf";
+  const initial = initialFor(label, locale);
+
+  return (
+    <>
+      <div className="profile-split">
+        <Link className="profile-split-main" href={settingsHref}>
+          <span className={`parent-avatar parent-avatar-${avatarTone}`} aria-hidden="true">{initial}</span>
+          <span className="profile-split-copy">
+            <strong title={label}>{label}</strong>
+            <small>{m.accountSettings}</small>
+          </span>
+        </Link>
+        <button
+          type="button"
+          className="profile-logout"
+          aria-label={auth.signOut}
+          title={auth.signOut}
+          disabled={busy}
+          onClick={signOut}
+        >
+          <Icon name="logout" />
+        </button>
+      </div>
+      {error && <p className="field-error profile-logout-error" role="alert">{auth.signOutError}</p>}
+    </>
+  );
+}
+
+function AccountDataCard() {
+  const { locale, m, live } = usePreview();
+  const auth = authMessages[locale];
+  const { busy, error, signOut } = useSignOut(live);
+
+  return (
+    <section className="card account-settings-card" aria-labelledby="account-settings-title">
+      <h2 id="account-settings-title">{m.accountAndData}</h2>
+      <div className="account-signout-row">
+        <div className="account-signout-copy">
+          <strong>{auth.signOut}</strong>
+          <span>{m.signOutDevice}</span>
+        </div>
+        <button type="button" className="button button-line button-sm" disabled={busy} onClick={signOut}>
+          <Icon name="logout" />{auth.signOut}
+        </button>
+      </div>
+      {error && <p className="field-error" role="alert">{auth.signOutError}</p>}
+    </section>
+  );
+}
+
 function WorkspaceShell({ mode, learner, active, children }: {
   mode: "child" | "parent";
   learner: Learner;
@@ -38,13 +103,14 @@ function WorkspaceShell({ mode, learner, active, children }: {
   const child = mode === "child";
   const baseChild = `/learn/${learner.id}`;
   const baseParent = `/parent/${learner.id}`;
+  const settingsHref = `/settings?learner=${learner.id}`;
   const items: NavigationItem[] = child
     ? Object.entries(childSections).map(([key, [label, icon, path]]) => ({ key, label: m[label], icon, href: `${baseChild}${path}` }))
     : [
       { key: "overview", label: m.overview, icon: "chart", href: `${baseParent}/overview` },
       { key: "pending", label: m.pendingReview, icon: "eye", href: `${baseParent}/history?status=pending` },
       { key: "history", label: m.history, icon: "clock", href: `${baseParent}/history` },
-      { key: "settings", label: m.settings, icon: "settings", href: `/settings?learner=${learner.id}` },
+      { key: "settings", label: m.settings, icon: "settings", href: settingsHref },
     ];
   const subtitle = child ? m.childArea : m.parentArea;
 
@@ -61,10 +127,14 @@ function WorkspaceShell({ mode, learner, active, children }: {
           <Link className="button button-line switch-mode" href={child ? `${baseParent}/overview` : baseChild}>
             <Icon name={child ? "users" : "swap"} />{child ? m.parentMode : m.childMode}
           </Link>
-          <Link className="profile-link" href="/family">
-            <span className={`profile-avatar tint-${learner.tone}`} aria-hidden="true">{learner.avatar}</span>
-            <span><strong>{learner.name}</strong><small>{m.grade} {learner.grade} · {m.switchLearner}</small></span>
-          </Link>
+          {child ? (
+            <Link className="profile-link" href="/family">
+              <span className={`profile-avatar tint-${learner.tone}`} aria-hidden="true">{learner.avatar}</span>
+              <span><strong>{learner.name}</strong><small>{m.grade} {learner.grade} · {m.switchLearner}</small></span>
+            </Link>
+          ) : (
+            <ParentAccountCard settingsHref={settingsHref} />
+          )}
         </div>
       </aside>
       <main id="workspace-main" className="workspace-main" tabIndex={-1}>
@@ -110,7 +180,7 @@ export function ChildPage({ learnerId, section }: { learnerId: string; section: 
 export function ParentPage({ learnerId, section, settingsPanel }: {
   learnerId?: string; section: ParentSection; settingsPanel?: ReactNode;
 }) {
-  const { locale, m, learners, live } = usePreview();
+  const { locale, m, learners, live, account } = usePreview();
   const learner = learnerId ? learners.find((profile) => profile.id === learnerId) : learners[0];
   if (live && section === "settings" && !learner && !learnerId) {
     return <main className="welcome-screen"><div className="welcome-card card">
@@ -123,18 +193,39 @@ export function ParentPage({ learnerId, section, settingsPanel }: {
   }
   if (!learner) return <SectionUnavailable />;
   const heading = section === "pending" ? m.pendingReview : m[section];
+  const accountSummary = account
+    ? (account.displayName ? `${account.displayName} · ${account.email}` : account.email)
+    : `${m.sampleParent} · me.na@example.com`;
 
   return (
     <WorkspaceShell mode="parent" learner={learner} active={section}>
       <div className="workspace-heading">
         <h1>{heading}</h1>
-        <p>{learner.name} · {m.grade} {learner.grade}</p>
+        <p>{section === "settings" ? accountSummary : `${learner.name} · ${m.grade} ${learner.grade}`}</p>
       </div>
-      {live && section === "settings" ? <>{settingsPanel}<LearnerEdit key={learner.id} learner={learner} /></> : !live && <div className="card empty-card">
-        <p>{m.noPreviewData}</p>
-        <Link className="button button-line" href="/family">{m.switchLearner}</Link>
-        {section !== "overview" && <Link className="button button-line" href={`/parent/${learner.id}/overview`}>{m.overview}</Link>}
-      </div>}
+      {section === "settings" ? (
+        <div className="settings-stack">
+          {live ? (
+            <>
+              {settingsPanel}
+              <LearnerEdit key={learner.id} learner={learner} />
+            </>
+          ) : (
+            <div className="card empty-card">
+              <p>{m.noPreviewData}</p>
+              <Link className="button button-line" href="/family">{m.switchLearner}</Link>
+              <Link className="button button-line" href={`/parent/${learner.id}/overview`}>{m.overview}</Link>
+            </div>
+          )}
+          <AccountDataCard />
+        </div>
+      ) : !live && (
+        <div className="card empty-card">
+          <p>{m.noPreviewData}</p>
+          <Link className="button button-line" href="/family">{m.switchLearner}</Link>
+          {section !== "overview" && <Link className="button button-line" href={`/parent/${learner.id}/overview`}>{m.overview}</Link>}
+        </div>
+      )}
     </WorkspaceShell>
   );
 }

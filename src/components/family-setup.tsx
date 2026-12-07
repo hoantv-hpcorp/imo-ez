@@ -8,25 +8,44 @@ import { familyMessages } from "@/lib/family-messages";
 import type { FamilyContext } from "@/lib/family";
 import type { Locale } from "@/lib/messages";
 import { Brand, LanguageSwitch } from "./branding";
+import { Icon } from "./icons";
 
-export function SignOutButton({ locale }: { locale: Locale }) {
-  const m = authMessages[locale];
+export function useSignOut(live = true) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+
   async function signOut() {
+    if (busy) return;
     setBusy(true);
     setError(false);
+    if (!live) {
+      window.location.replace("/login");
+      return;
+    }
     try {
       await mutate("/api/auth/sign-out", {});
       window.location.replace("/login");
-    } catch {
+    } catch (failure) {
+      if (failure instanceof ClientApiError && failure.code === "AUTH_REQUIRED") {
+        window.location.replace("/login");
+        return;
+      }
       setError(true);
       setBusy(false);
     }
   }
+
+  return { busy, error, signOut };
+}
+
+export function SignOutButton({ locale, live = true }: { locale: Locale; live?: boolean }) {
+  const m = authMessages[locale];
+  const { busy, error, signOut } = useSignOut(live);
   return <div className="auth-fields">
-    <button className="button button-line" type="button" disabled={busy} onClick={signOut}>{m.signOut}</button>
-    {error && <p role="alert">{m.recovery}</p>}
+    <button className="button button-line" type="button" disabled={busy} onClick={signOut}>
+      <Icon name="logout" />{m.signOut}
+    </button>
+    {error && <p role="alert">{m.signOutError}</p>}
   </div>;
 }
 

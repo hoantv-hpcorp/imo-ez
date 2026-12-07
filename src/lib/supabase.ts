@@ -34,7 +34,7 @@ export async function createAuthClient(readOnly = false) {
   });
 }
 
-export type VerifiedAccount = { id: string; email: string };
+export type VerifiedAccount = { id: string; email: string; displayName?: string };
 
 export const getVerifiedAccount = cache(async (): Promise<VerifiedAccount | null> => {
   if (!authConfig()) return null;
@@ -44,5 +44,15 @@ export const getVerifiedAccount = cache(async (): Promise<VerifiedAccount | null
     throw new Error("Supabase Auth verification unavailable");
   }
   if (error || !user?.email || !user.email_confirmed_at) return null;
-  return { id: user.id, email: user.email.trim().toLowerCase() };
+  const metadata = user.user_metadata;
+  const rawName = typeof metadata?.full_name === "string"
+    ? metadata.full_name.trim()
+    : typeof metadata?.name === "string"
+      ? metadata.name.trim()
+      : "";
+  return {
+    id: user.id,
+    email: user.email.trim().toLowerCase(),
+    ...(rawName ? { displayName: rawName } : {}),
+  };
 });

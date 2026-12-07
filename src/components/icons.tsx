@@ -20,6 +20,7 @@ const paths = {
   settings: <><circle cx="12" cy="12" r="3" /><path d="m9 3-.7 2.4-2 .9L4 6 2 9.5l1.8 1.7v2L2 15l2 3.5 2.4-.6 2 .9L9 21h4l.7-2.2 2-1 2.3.7 2-3.5-1.8-1.8v-2L20 9.5 18 6l-2.3.3-2-.9L13 3z" /></>,
   bulb: <><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" /></>,
   swap: <path d="M7 4 3 8l4 4M3 8h14m0 12 4-4-4-4m4 4H7" />,
+  logout: <><path d="M10 4H5v16h5" /><path d="M15 8l4 4-4 4M19 12H9" /></>,
 };
 
 export type IconName = keyof typeof paths;

@@ -20,12 +20,14 @@ const sampleLearners: Learner[] = [
 ];
 
 export type FamilyNotices = { promoted: boolean; transferOffered: boolean };
+export type ParentAccount = { email: string; displayName?: string; role: "ADMIN" | "MEMBER" };
 
 const PreviewContext = createContext<{
   locale: Locale;
   m: Messages;
   learners: Learner[];
   live: boolean;
+  account?: ParentAccount;
   notices: FamilyNotices;
   addLearner: (name: string, grade: number, key: string) => Promise<void>;
   editLearner: (id: string, name: string, grade: number) => Promise<void>;
@@ -39,8 +41,8 @@ function profile(summary: LearnerSummary): Learner {
   return { id: summary.id, name: summary.nickname, grade: summary.grade, avatar, tone };
 }
 
-export function PreviewProvider({ locale, children, profiles, notices = { promoted: false, transferOffered: false } }: {
-  locale: Locale; children: ReactNode; profiles?: LearnerSummary[]; notices?: FamilyNotices;
+export function PreviewProvider({ locale, children, profiles, account, notices = { promoted: false, transferOffered: false } }: {
+  locale: Locale; children: ReactNode; profiles?: LearnerSummary[]; account?: ParentAccount; notices?: FamilyNotices;
 }) {
   const [learners, setLearners] = useState(() => profiles ? profiles.map(profile) : sampleLearners);
   const live = profiles !== undefined;
@@ -58,7 +60,7 @@ export function PreviewProvider({ locale, children, profiles, notices = { promot
   }
 
   return (
-    <PreviewContext.Provider value={{ locale, m: messages[locale], learners, live, notices, addLearner, editLearner }}>
+    <PreviewContext.Provider value={{ locale, m: messages[locale], learners, live, account, notices, addLearner, editLearner }}>
       {children}
     </PreviewContext.Provider>
   );
