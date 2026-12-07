@@ -61,7 +61,7 @@ Copy-Item .env.example .env.local
 | `NEXT_PUBLIC_SUPABASE_URL` | Public Supabase project URL for Auth. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public Supabase publishable key for Auth. |
 
-Use the values for the relevant environment and keep filled-in `.env.local` files out of version control. Follow the environment guide to set up Supabase, run migrations and verify database and Storage access. [Environment setup](../docs/environments.md)
+Use the values for the relevant environment and keep filled-in `.env.local` files out of version control. Follow the environment guide to set up Supabase, run migrations and verify database and Storage access. When migrations are pushed to `staging`, the `Staging migrations` workflow applies them to the staging database. [Environment setup](../docs/environments.md) · [Staging migrations](../docs/environments.md#apply-staging-migrations-automatically)
 
 ## Vercel
 
