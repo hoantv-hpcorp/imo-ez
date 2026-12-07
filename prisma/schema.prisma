@@ -53,3 +53,139 @@ enum FamilyRole {
   @@map("family_role")
   @@schema("imo_private")
 }
+
+model Competition {
+  code   String  @id
+  name   String
+  rounds Json
+  papers Paper[]
+
+  @@map("competitions")
+  @@schema("imo_private")
+}
+
+model Paper {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  competitionCode  String            @map("competition_code")
+  sourceId         String            @map("source_id")
+  locked           Boolean           @default(false)
+  currentVersionId String?           @map("current_version_id") @db.Uuid
+  competition      Competition       @relation(fields: [competitionCode], references: [code], onDelete: Restrict)
+  currentVersion   PaperVersion?     @relation("CurrentPaperVersion", fields: [id, currentVersionId], references: [paperId, id], onDelete: Restrict, onUpdate: Restrict)
+  versions         PaperVersion[]    @relation("PaperVersions")
+  questions        QuestionVersion[]
+
+  @@unique([competitionCode, sourceId])
+  @@map("papers")
+  @@schema("imo_private")
+}
+
+model PaperVersion {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paperId         String          @map("paper_id") @db.Uuid
+  fingerprint     String          @db.Char(64)
+  grade           Int             @db.SmallInt
+  year            Int             @db.SmallInt
+  round           String?
+  title           String?
+  number          Int?
+  durationMinutes Int?            @map("duration_minutes")
+  sourceFile      String          @map("source_file")
+  sourceDigest    String          @map("source_digest") @db.Char(64)
+  sections        Json
+  publishedAt     DateTime        @default(now()) @map("published_at") @db.Timestamptz(6)
+  paper           Paper           @relation("PaperVersions", fields: [paperId], references: [id], onDelete: Restrict)
+  currentFor      Paper[]         @relation("CurrentPaperVersion")
+  questions       PaperQuestion[]
+
+  @@unique([paperId, id])
+  @@unique([paperId, fingerprint])
+  @@index([grade, year])
+  @@map("paper_versions")
+  @@schema("imo_private")
+}
+
+model PaperQuestion {
+  paperVersionId    String          @map("paper_version_id") @db.Uuid
+  questionVersionId String          @map("question_version_id") @db.Uuid
+  position          Int
+  section           String
+  paperVersion      PaperVersion    @relation(fields: [paperVersionId], references: [id], onDelete: Restrict)
+  questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+
+  @@id([paperVersionId, position])
+  @@unique([paperVersionId, questionVersionId])
+  @@index([questionVersionId])
+  @@map("paper_questions")
+  @@schema("imo_private")
+}
+
+model QuestionVersion {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paperId     String          @map("paper_id") @db.Uuid
+  sourceId    String          @map("source_id")
+  fingerprint String          @db.Char(64)
+  type        QuestionType
+  points      Decimal         @db.Decimal(12, 2)
+  topic       String
+  content     Json
+  answer      String
+  solution    Json?
+  paper       Paper           @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  placements  PaperQuestion[]
+  media       QuestionMedia[]
+
+  @@unique([paperId, sourceId, fingerprint])
+  @@map("question_versions")
+  @@schema("imo_private")
+}
+
+model MediaAsset {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sha256      String          @unique @db.Char(64)
+  storageKey  String          @unique @map("storage_key")
+  contentType String          @map("content_type")
+  byteSize    Int             @map("byte_size")
+  width       Int?
+  height      Int?
+  questions   QuestionMedia[]
+
+  @@map("media_assets")
+  @@schema("imo_private")
+}
+
+model QuestionMedia {
+  questionVersionId String          @map("question_version_id") @db.Uuid
+  purpose           String
+  position          Int
+  assetId           String          @map("asset_id") @db.Uuid
+  altText           String?         @map("alt_text")
+  essential         Boolean         @default(false)
+  questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  asset             MediaAsset      @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@id([questionVersionId, purpose, position])
+  @@index([assetId])
+  @@map("question_media")
+  @@schema("imo_private")
+}
+
+model ContentImportEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId    String   @map("actor_id")
+  targetId   String   @map("target_id")
+  outcome    String
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  @@index([occurredAt])
+  @@map("content_import_events")
+  @@schema("imo_private")
+}
+
+enum QuestionType {
+  CHOICE
+  TEXT
+
+  @@map("question_type")
+  @@schema("imo_private")
+}
