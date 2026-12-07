@@ -4,12 +4,6 @@
 
 Use Node.js 24 and npm. If the NVM for Windows shim cannot find Node, run the following in PowerShell from the workspace root. Adjust the version directory to match the installed Node.js version if necessary.
 
-```powershell
-$env:Path = "C:\Users\hoant\AppData\Local\Author Software\nvm\installs\v24.22.2;$env:Path"
-node -v
-npm -v
-```
-
 From the workspace root, enter `app/` to install from the lockfile, run the checks and build the application.
 
 ```powershell
