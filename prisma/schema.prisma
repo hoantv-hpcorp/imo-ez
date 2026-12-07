@@ -12,8 +12,10 @@ datasource db {
 model Account {
   id            String                @id @db.Uuid
   createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  displayLabel  String?               @map("display_label")
   memberships   Membership[]
   familyActions FamilyActionReceipt[]
+  familyNotices FamilyNotice[]
 
   @@map("accounts")
   @@schema("imo_private")
@@ -23,24 +25,30 @@ model Family {
   id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   closedAt    DateTime?             @map("closed_at") @db.Timestamptz(6)
+  purgeAt     DateTime?             @map("purge_at") @db.Timestamptz(6)
   memberships Membership[]
   learners    Learner[]
   invitations Invitation[]
   actions     FamilyActionReceipt[]
+  transfers   AdminTransfer[]
+  notices     FamilyNotice[]
 
+  @@index([purgeAt])
   @@map("families")
   @@schema("imo_private")
 }
 
 model Membership {
-  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  accountId String     @map("account_id") @db.Uuid
-  familyId  String     @map("family_id") @db.Uuid
-  role      FamilyRole
-  startedAt DateTime   @default(now()) @map("started_at") @db.Timestamptz(6)
-  endedAt   DateTime?  @map("ended_at") @db.Timestamptz(6)
-  account   Account    @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  family    Family     @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId        String          @map("account_id") @db.Uuid
+  familyId         String          @map("family_id") @db.Uuid
+  role             FamilyRole
+  startedAt        DateTime        @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt          DateTime?       @map("ended_at") @db.Timestamptz(6)
+  account          Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  family           Family          @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  transferOffers   AdminTransfer[] @relation("TransferFrom")
+  transferRequests AdminTransfer[] @relation("TransferTo")
 
   @@unique([accountId], map: "memberships_active_account_key", where: { endedAt: null })
   @@unique([familyId], map: "memberships_active_admin_key", where: { endedAt: null, role: "ADMIN" })
@@ -74,19 +82,80 @@ model Learner {
 }
 
 model Invitation {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  familyId    String    @map("family_id") @db.Uuid
-  familyLabel String    @map("family_label")
-  emailKey    String    @map("email_key")
-  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
-  acceptedAt  DateTime? @map("accepted_at") @db.Timestamptz(6)
-  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
-  family      Family    @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  id               String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId         String                  @map("family_id") @db.Uuid
+  familyLabel      String                  @map("family_label")
+  emailKey         String                  @map("email_key")
+  expiresAt        DateTime                @map("expires_at") @db.Timestamptz(6)
+  acceptedAt       DateTime?               @map("accepted_at") @db.Timestamptz(6)
+  revokedAt        DateTime?               @map("revoked_at") @db.Timestamptz(6)
+  supersededAt     DateTime?               @map("superseded_at") @db.Timestamptz(6)
+  resendAt         DateTime                @default(now()) @map("resend_at") @db.Timestamptz(6)
+  deliveryState    InvitationDeliveryState @default(QUEUED) @map("delivery_state")
+  deliveryRevision Int                     @default(1) @map("delivery_revision")
+  family           Family                  @relation(fields: [familyId], references: [id], onDelete: Restrict)
 
-  @@unique([familyId, emailKey], map: "invitations_pending_email_key", where: { acceptedAt: null, revokedAt: null })
+  @@unique([familyId, emailKey], map: "invitations_pending_email_key", where: { acceptedAt: null, revokedAt: null, supersededAt: null })
   @@index([emailKey, expiresAt])
   @@index([familyId])
   @@map("invitations")
+  @@schema("imo_private")
+}
+
+enum InvitationDeliveryState {
+  QUEUED
+  SENT
+  FAILED
+
+  @@map("invitation_delivery_state")
+  @@schema("imo_private")
+}
+
+model AdminTransfer {
+  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId         String     @map("family_id") @db.Uuid
+  fromMembershipId String     @map("from_membership_id") @db.Uuid
+  toMembershipId   String     @map("to_membership_id") @db.Uuid
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  acceptedAt       DateTime?  @map("accepted_at") @db.Timestamptz(6)
+  cancelledAt      DateTime?  @map("cancelled_at") @db.Timestamptz(6)
+  family           Family     @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  fromMembership   Membership @relation("TransferFrom", fields: [fromMembershipId], references: [id], onDelete: Restrict)
+  toMembership     Membership @relation("TransferTo", fields: [toMembershipId], references: [id], onDelete: Restrict)
+
+  @@unique([familyId], map: "admin_transfers_one_pending_key", where: { acceptedAt: null, cancelledAt: null })
+  @@index([familyId])
+  @@index([fromMembershipId])
+  @@index([toMembershipId])
+  @@map("admin_transfers")
+  @@schema("imo_private")
+}
+
+model FamilyNotice {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  familyId  String   @map("family_id") @db.Uuid
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  family    Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([familyId])
+  @@map("family_notices")
+  @@schema("imo_private")
+}
+
+model FamilyAuditEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  targetId   String   @map("target_id") @db.Uuid
+  action     String
+  outcome    String   @default("committed")
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  @@index([occurredAt])
+  @@map("family_audit_events")
   @@schema("imo_private")
 }
 
@@ -106,6 +175,7 @@ model FamilyActionReceipt {
   @@map("family_action_receipts")
   @@schema("imo_private")
 }
+
 model Competition {
   code   String  @id
   name   String
