@@ -695,6 +695,8 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   const currentErrorMessage = currentErrorCode ? localizeFieldError(currentErrorCode, locale) : undefined;
 
   const hasTranslation = typeof question.translation === "string" && question.translation.length > 0;
+  const glossary = question.glossary ?? [];
+  const hasVietnameseHelp = hasTranslation || glossary.length > 0;
   const hintsList = !isMock && snapshot.aids.practiceHintsEnabled ? question.hints : undefined;
   const activeHint = hintsList && hintStepIndex !== null ? hintsList[hintStepIndex] : undefined;
 
@@ -820,7 +822,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
               {question.type === "CHOICE" ? m.choice : m.shortText} · {formatPoints(question.points)} {m.points}
             </span>
             <div className="question-tools">
-              {hasTranslation && (
+              {hasVietnameseHelp && (
                 <button
                   type="button"
                   className="button button-line translation-toggle"
@@ -848,22 +850,25 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
             {question.originalText}
           </p>
 
-          {hasTranslation && (
+          {hasVietnameseHelp && (
             <div className="translation-panel" id="question-translation" hidden={!translationOpen}>
-              <strong>{m.translation}:</strong> <span lang="vi">{question.translation}</span>
+              {hasTranslation && (
+                <p>
+                  <strong>{m.translation}:</strong> <span lang="vi">{question.translation}</span>
+                </p>
+              )}
+              {glossary.length > 0 && (
+                <p className="question-glossary">
+                  <strong>{pm.glossaryHeading}</strong>{" "}
+                  {glossary.map((item, idx) => (
+                    <span key={`${item.en}-${idx}`}>
+                      {idx > 0 ? " · " : ""}
+                      <span lang="en">{item.en}</span>: <span lang="vi">{item.vi}</span>
+                    </span>
+                  ))}
+                </p>
+              )}
             </div>
-          )}
-
-          {question.glossary && question.glossary.length > 0 && (
-            <p className="question-glossary">
-              <strong>{pm.glossaryHeading}</strong>{" "}
-              {question.glossary.map((item, idx) => (
-                <span key={`${item.en}-${idx}`}>
-                  {idx > 0 ? " · " : ""}
-                  <span lang="en">{item.en}</span>: <span lang="vi">{item.vi}</span>
-                </span>
-              ))}
-            </p>
           )}
 
           {question.figures.map((figure) => (
@@ -1008,7 +1013,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
           <div className="question-jump-heading">
             <h2>{m.questions}</h2>
             <span>
-              {answeredCount} / {total} · {m.answered}
+              {answeredCount} / {total} {m.answered.toLocaleLowerCase(locale)}
             </span>
           </div>
 

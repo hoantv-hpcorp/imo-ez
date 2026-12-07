@@ -92,7 +92,7 @@ export function AttemptShell({ mock, initialIssue }: { mock: boolean; initialIss
           </div>
 
           <p className="question-text" id="question-text" lang="en">{question.figure ? <>Look at the picture below. <mark>How many triangles</mark> are there <mark>in total</mark>?</> : question.prompt}</p>
-          <div className="translation-panel" id="question-translation" hidden={!translationOpen}><strong>{m.translation}</strong> <span lang="vi">{question.translation}</span></div>
+          <div className="translation-panel" id="question-translation" hidden={!translationOpen}><strong>{m.translation}:</strong> <span lang="vi">{question.translation}</span></div>
           {question.figure && (issue === "missing-figure"
             ? <RecoveryNotice title={m.missingFigure} retry={{ label: m.retryFigure, run: resolveNotice }} />
             : <figure className="question-figure">
@@ -123,7 +123,7 @@ export function AttemptShell({ mock, initialIssue }: { mock: boolean; initialIss
         </article>
 
         <nav className="question-jump card" aria-label={m.questions}>
-          <div className="question-jump-heading"><h2>{m.questions}</h2><span>{answeredCount} / {total} · {m.answered}</span></div>
+          <div className="question-jump-heading"><h2>{m.questions}</h2><span>{answeredCount} / {total} {m.answered.toLocaleLowerCase(locale)}</span></div>
           {sampleSections.map((section, sectionIndex) => {
             const indices = sampleQuestions.flatMap((item, i) => item.section === section.name ? [i] : []);
             return <section className="question-set" key={section.name}>
