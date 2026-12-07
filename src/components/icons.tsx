@@ -1,0 +1,27 @@
+const paths = {
+  home: <><path d="M3 11 12 4l9 7M5 10v10h14V10" /><path d="M10 20v-6h4v6" /></>,
+  book: <><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19V5M9 7h6" /></>,
+  retry: <><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></>,
+  words: <><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  chart: <><path d="M4 20V4M4 20h16" /><path d="m7 15 4-4 3 3 5-6" /></>,
+  users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6" /></>,
+  flag: <path d="M5 21V4h11l-2 4 2 4H5" />,
+  star: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
+  trophy: <><path d="M5 6H2.8v1.7c0 2 1.4 3.6 3.5 3.9M19 6h2.2v1.7c0 2-1.4 3.6-3.5 3.9" strokeWidth="1.6" /><path fill="currentColor" fillRule="evenodd" stroke="none" d="M5.2 3.8h13.6v4c0 3.9-2.4 6.8-5.8 7.6v3h2.2a1.8 1.8 0 0 1 1.8 1.8H7a1.8 1.8 0 0 1 1.8-1.8H11v-3.4c-3.4-.8-5.8-3.7-5.8-7.6v-4ZM12 5.7l1 2.1 2.3.3-1.7 1.6.4 2.3-2-1.1-2 1.1.4-2.3-1.7-1.6 2.3-.3 1-2.1Z" /></>,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  left: <path d="m15 5-7 7 7 7" />,
+  right: <path d="m9 5 7 7-7 7" />,
+  pause: <path d="M9 5v14M15 5v14" />,
+  eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="m9 3-.7 2.4-2 .9L4 6 2 9.5l1.8 1.7v2L2 15l2 3.5 2.4-.6 2 .9L9 21h4l.7-2.2 2-1 2.3.7 2-3.5-1.8-1.8v-2L20 9.5 18 6l-2.3.3-2-.9L13 3z" /></>,
+  bulb: <><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" /></>,
+  swap: <path d="M7 4 3 8l4 4M3 8h14m0 12 4-4-4-4m4 4H7" />,
+};
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name }: { name: IconName }) {
+  return <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{paths[name]}</svg>;
+}

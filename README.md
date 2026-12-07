@@ -28,6 +28,22 @@ Use a dedicated hosted Supabase project for development. Follow the environment 
 | `npm run dev` | Development with live updates |
 | `npm start` | Production after `npm run build` |
 
+## Review the F3 interface locally
+
+From `app/`, start the development server on loopback. The preview uses sample data and needs no Supabase configuration.
+
+```powershell
+npm run dev -- --hostname 127.0.0.1
+```
+
+Open [the learner picker](http://127.0.0.1:3000/family), select **Na**, and choose **Mở đề mẫu** to open the [Practice shell](http://127.0.0.1:3000/attempts/sample-qualifier). Choose **VI** or **EN** in the header to change the interface language. The **VI** question control only changes the visibility of the Vietnamese translation. The [Mock Exam shell](http://127.0.0.1:3000/attempts/sample-qualifier?mode=mock) shows the same sample paper with its mode-specific controls.
+
+Use the attempt link with `?state=offline`, `?state=failed`, `?state=stale`, or `?state=missing-figure` to see the recovery states. Reloading clears sample profiles and answer edits. The built application uses hosted sign-in and learner profiles when Auth is configured. The sample attempt is available in local review mode.
+
+For live sign-in from the local development server, set `IMO_UI_PREVIEW=0` and open `/login`. Follow the environment guide to configure the Google callback, email-code template and SMTP delivery. [Sign-in setup](../docs/environments.md#configure-sign-in)
+
+Lexend and Baloo 2 are bundled locally under the SIL Open Font License. [Lexend license](public/font-licenses/lexend-ofl.txt) · [Baloo 2 license](public/font-licenses/baloo-2-ofl.txt)
+
 ## Environment variables
 
 From `app/`, copy the template when you have environment values to configure.

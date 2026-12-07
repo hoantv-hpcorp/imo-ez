@@ -20,8 +20,12 @@
     "check": "npm run lint && npm run typecheck && npm run db:validate"
   },
   "dependencies": {
+    "@fontsource-variable/baloo-2": "5.3.1",
+    "@fontsource-variable/lexend": "5.3.1",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.120.0",
     "next": "16.5.0",
     "pg": "8.23.1",
     "react": "19.3.1",
