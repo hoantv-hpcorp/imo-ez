@@ -756,6 +756,19 @@ export function saveAttempt(
       throw new ApiProblem(409, "ATTEMPT_REVISION_STALE", { current });
     }
 
+    // Position is per-device navigation state: it never bumps the revision, so moving between
+    // questions on one device does not make another device's next answer save stale.
+    const positionChanged = patch.hasCurrentQuestion && patch.currentQuestionId !== attempt.currentQuestionId;
+    if (patch.edits.length === 0) {
+      if (!positionChanged) return buildAttemptSnapshot(tx, attempt, now);
+      const moved = await tx.attempt.update({
+        where: { id: attempt.id },
+        data: { currentQuestionId: patch.currentQuestionId },
+        select: attemptSelect,
+      });
+      return buildAttemptSnapshot(tx, moved, now);
+    }
+
     for (const edit of patch.edits) {
       const existing = await tx.attemptAnswer.findUnique({
         where: {
@@ -806,7 +819,7 @@ export function saveAttempt(
       where: { id: attempt.id },
       data: {
         revision: { increment: 1 },
-        ...(patch.hasCurrentQuestion ? { currentQuestionId: patch.currentQuestionId } : {}),
+        ...(positionChanged ? { currentQuestionId: patch.currentQuestionId } : {}),
       },
       select: attemptSelect,
     });
