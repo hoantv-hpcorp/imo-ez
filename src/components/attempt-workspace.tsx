@@ -163,6 +163,20 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   const staleSnapshotRef = useRef<AttemptSnapshot | null>(null);
   const textTimerRef = useRef<number | null>(null);
   const savingRef = useRef(false);
+  // Mirrors of state read by long-lived callbacks (timers, window listeners, the save loop),
+  // which would otherwise see the values from the render that created them.
+  const saveIssueRef = useRef<SaveIssue>(null);
+  const finalizedRef = useRef(false);
+
+  function updateSaveIssue(next: SaveIssue) {
+    saveIssueRef.current = next;
+    setSaveIssue(next);
+  }
+
+  function markFinalized() {
+    finalizedRef.current = true;
+    setFinalizedNotice(true);
+  }
   const flightRef = useRef<Promise<void> | null>(null);
   const rerunAfterFlightRef = useRef(false);
   const editGenRef = useRef(0);
@@ -268,17 +282,17 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
       rerunAfterFlightRef.current = true;
       return;
     }
-    if (finalizedNotice) return;
+    if (finalizedRef.current) return;
 
     const initialDiff = computePendingDiff();
     if (!initialDiff.hasChanges) {
-      if (rejectedAnswersRef.current.size === 0 && !saveIssue) setSaveState("saved");
+      if (rejectedAnswersRef.current.size === 0 && !saveIssueRef.current) setSaveState("saved");
       return;
     }
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setSaveState("unsaved");
-      if (saveIssue !== "stale") setSaveIssue("offline");
+      if (saveIssueRef.current !== "stale") updateSaveIssue("offline");
       return;
     }
 
@@ -289,19 +303,19 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
         const diff = computePendingDiff();
         if (!diff.hasChanges) {
           setSaveState(rejectedAnswersRef.current.size > 0 ? "unsaved" : "saved");
-          setSaveIssue(null);
+          updateSaveIssue(null);
           break;
         }
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           setSaveState("unsaved");
-          setSaveIssue("offline");
+          updateSaveIssue("offline");
           break;
         }
 
         const sentGen = editGenRef.current;
         const sentEdits = diff.edits;
         setSaveState("saving");
-        setSaveIssue(null);
+        updateSaveIssue(null);
 
         try {
           const updated = await mutate<AttemptSnapshot>(
@@ -335,7 +349,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
           const remaining = computePendingDiff();
           if (!remaining.hasChanges) {
             setSaveState(rejectedAnswersRef.current.size > 0 ? "unsaved" : "saved");
-            setSaveIssue(null);
+            updateSaveIssue(null);
             break;
           }
         } catch (error) {
@@ -347,13 +361,13 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
                 staleSnapshotRef.current = error.current as AttemptSnapshot;
               }
               setSaveState("unsaved");
-              setSaveIssue("stale");
+              updateSaveIssue("stale");
               break;
             }
             if (error.code === "ATTEMPT_FINALIZED") {
-              setFinalizedNotice(true);
+              markFinalized();
               setSaveState("saved");
-              setSaveIssue(null);
+              updateSaveIssue(null);
               break;
             }
             if (error.code === "INVALID_INPUT" && error.fields) {
@@ -382,7 +396,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
 
           setSaveState("unsaved");
           const offlineNow = typeof navigator !== "undefined" && !navigator.onLine;
-          setSaveIssue(offlineNow ? "offline" : "failed");
+          updateSaveIssue(offlineNow ? "offline" : "failed");
           break;
         }
       }
@@ -396,13 +410,13 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
       window.clearTimeout(textTimerRef.current);
       textTimerRef.current = null;
     }
-    if (saveIssue === "stale") {
+    if (saveIssueRef.current === "stale") {
       setSaveState("unsaved");
       return;
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setSaveState("unsaved");
-      setSaveIssue("offline");
+      updateSaveIssue("offline");
       return;
     }
     setSaveState("saving");
@@ -422,24 +436,17 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
         window.clearTimeout(textTimerRef.current);
         textTimerRef.current = null;
       }
-      setSaveIssue((current) => {
-        if (current === "stale") return current;
-        if (savingRef.current || computePendingDiff().hasChanges) {
-          setSaveState("unsaved");
-          return "offline";
-        }
-        return current;
-      });
+      if (saveIssueRef.current === "stale") return;
+      if (savingRef.current || computePendingDiff().hasChanges) {
+        setSaveState("unsaved");
+        updateSaveIssue("offline");
+      }
     }
 
     function handleOnline() {
-      setSaveIssue((current) => {
-        if (current === "stale") return current;
-        if (current === "offline" || computePendingDiff().hasChanges) {
-          void flushSaves();
-        }
-        return current;
-      });
+      const current = saveIssueRef.current;
+      if (current === "stale" || finalizedRef.current) return;
+      if (current === "offline" || computePendingDiff().hasChanges) void flushSaves();
     }
 
     window.addEventListener("offline", handleOffline);
@@ -453,7 +460,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
 
   useEffect(() => {
     function sendPendingWithKeepalive() {
-      if (savingRef.current) return;
+      if (savingRef.current || finalizedRef.current) return;
       const diff = computePendingDiff();
       if (!diff.hasChanges) return;
       void fetch(`/api/attempts/${snapshot.attemptId}`, {
@@ -492,8 +499,8 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     try {
       const latest = await readApi<AttemptReadResponse>(`/api/attempts/${snapshot.attemptId}`);
       if (latest.status !== "IN_PROGRESS") {
-        setFinalizedNotice(true);
-        setSaveIssue(null);
+        markFinalized();
+        updateSaveIssue(null);
         return;
       }
       applyLoadedSnapshot(latest);
@@ -502,7 +509,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
       if (staleSnapshotRef.current) {
         applyLoadedSnapshot(staleSnapshotRef.current);
       } else {
-        setSaveIssue("failed");
+        updateSaveIssue("failed");
       }
     }
   }
@@ -524,7 +531,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     setFlags(nextFlags);
     setCurrentQuestionId(nextQuestionId);
     setFieldErrors({});
-    setSaveIssue(null);
+    updateSaveIssue(null);
     setSaveState("saved");
     setHintStepIndex(null);
     stopHintAudio();
