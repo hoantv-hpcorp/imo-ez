@@ -18,20 +18,19 @@ export default async function LearnerPage({ params }: {
   let initialCatalog: LearnerCatalog | undefined;
   if (!isUiPreviewEnabled() && (active === "papers" || active === "home")) {
     const account = await getVerifiedAccount();
-    if (account) {
-      try {
-        initialCatalog = await getLearnerCatalog(
-          account,
-          learnerId,
-          new URLSearchParams({ completion: active === "papers" ? "UNSUBMITTED" : "ALL" }),
-        );
-      } catch (error) {
-        if (error instanceof ApiProblem) {
-          if (error.code === "FAMILY_REQUIRED") redirect("/family/setup");
-          if (error.code === "AUTH_REQUIRED") redirect("/login");
-        } else {
-          throw error;
-        }
+    if (!account) redirect("/login");
+    try {
+      initialCatalog = await getLearnerCatalog(
+        account,
+        learnerId,
+        new URLSearchParams({ completion: active === "papers" ? "UNSUBMITTED" : "ALL" }),
+      );
+    } catch (error) {
+      if (error instanceof ApiProblem) {
+        if (error.code === "FAMILY_REQUIRED") redirect("/family/setup");
+        if (error.code === "AUTH_REQUIRED") redirect("/login");
+      } else {
+        throw error;
       }
     }
   }
