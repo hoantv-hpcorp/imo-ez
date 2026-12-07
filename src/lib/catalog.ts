@@ -7,6 +7,7 @@ import { requireMembership } from "./family";
 import { resourceId } from "./family-commands";
 import {
   formatPaperTitle,
+  timedModesEnabled,
   roundLabel,
   type CatalogGroup,
   type CatalogPaperCard,
@@ -256,7 +257,7 @@ export function getLearnerCatalog(account: VerifiedAccount, learnerParam: string
       const completion = submittedCount > 0 ? "SUBMITTED" : "UNSUBMITTED";
       const availableModes = paper.locked
         ? []
-        : version.durationMinutes != null
+        : timedModesEnabled && version.durationMinutes != null
           ? (["PRACTICE", "MOCK"] as const)
           : (["PRACTICE"] as const);
 

@@ -9,6 +9,7 @@ import {
   formatPaperTitle,
   formatPoints,
   isAnswerPresent,
+  timedModesEnabled,
   topicLabel,
   type AttemptAnswerValue,
   type AttemptHintStep,
@@ -628,7 +629,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   const remainingSeconds = isMock && snapshot.deadlineAt
     ? Math.max(0, Math.floor((Date.parse(snapshot.deadlineAt) - Date.parse(snapshot.serverNow)) / 1000))
     : null;
-  const showTimer = isMock ? remainingSeconds !== null : snapshot.showElapsed;
+  const showTimer = timedModesEnabled && (isMock ? remainingSeconds !== null : snapshot.showElapsed);
   const timerDisplay = isMock
     ? formatClock(remainingSeconds ?? 0)
     : formatClock(snapshot.activeDurationSeconds);

@@ -1,5 +1,11 @@
 import type { Locale } from "./messages";
 
+/**
+ * Mock Exam, the Practice elapsed-time display and their timers ship in P6.
+ * Until then the catalog offers Practice only and attempts show no clock.
+ */
+export const timedModesEnabled = false;
+
 export type CompletionFilter = "ALL" | "UNSUBMITTED" | "SUBMITTED";
 export type AttemptModeValue = "PRACTICE" | "MOCK";
 export type AttemptStatusValue = "IN_PROGRESS" | "SUBMITTED" | "REVIEWED";

@@ -7,6 +7,7 @@ import { checkReceipt, fingerprint, requireMembership } from "./family";
 import { inputId, resourceId } from "./family-commands";
 import {
   isAnswerPresent,
+  timedModesEnabled,
   type AttemptAnswerValue,
   type AttemptChoiceOption,
   type AttemptFigure,
@@ -493,7 +494,7 @@ export function startAttempt(
         current: { paperId: paper.id, locked: true, openAttemptId: null },
       });
     }
-    if (input.mode === "MOCK" && paper.currentVersion.durationMinutes == null) {
+    if (input.mode === "MOCK" && (!timedModesEnabled || paper.currentVersion.durationMinutes == null)) {
       throw new ApiProblem(422, "INVALID_INPUT", { fields: { mode: "MOCK_UNAVAILABLE" } });
     }
 
@@ -521,7 +522,7 @@ export function startAttempt(
         mode: input.mode,
         status: "IN_PROGRESS",
         revision: 1,
-        showElapsed: input.mode === "PRACTICE" ? input.showElapsed : false,
+        showElapsed: timedModesEnabled && input.mode === "PRACTICE" ? input.showElapsed : false,
         viEnabled: settings?.viEnabled ?? true,
         practiceHintsEnabled: settings?.practiceHintsEnabled ?? true,
         startedAt: now,

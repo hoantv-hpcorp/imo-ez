@@ -9,6 +9,7 @@ import {
   formatPaperTitle,
   formatPoints,
   roundLabel,
+  timedModesEnabled,
   type AttemptModeValue,
   type AttemptStartResponse,
   type CatalogPaperCard,
@@ -150,7 +151,7 @@ export function PaperCatalog({
           learnerId,
           paperId: selectedCard.paperId,
           mode: selectedMode,
-          ...(selectedMode === "PRACTICE" ? { showElapsed } : {}),
+          ...(timedModesEnabled && selectedMode === "PRACTICE" ? { showElapsed } : {}),
         },
         { key: startKeyRef.current },
       );
@@ -476,7 +477,7 @@ export function PaperCatalog({
             </span>
           </button>
 
-          {canMock && selectedCard?.durationMinutes != null ? (
+          {!timedModesEnabled ? null : canMock && selectedCard?.durationMinutes != null ? (
             <button
               type="button"
               className={`mode-card${selectedMode === "MOCK" ? " on" : ""}`}
@@ -495,7 +496,7 @@ export function PaperCatalog({
             <p className="mode-missing-note">{pm.missingMockDuration}</p>
           )}
 
-          {selectedMode === "PRACTICE" && (
+          {timedModesEnabled && selectedMode === "PRACTICE" && (
             <label className="mode-timer-option">
               <input
                 type="checkbox"
