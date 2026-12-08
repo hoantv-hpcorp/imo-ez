@@ -2,11 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { AttemptShell, type PreviewIssue } from "@/components/attempt-shell";
 import { AttemptWorkspace } from "@/components/attempt-workspace";
 import { SectionUnavailable } from "@/components/learning-shell";
-import { RecoveryNotice } from "@/components/ui-states";
 import { ApiProblem } from "@/lib/app-api";
 import { getAttempt } from "@/lib/attempts";
-import { getLocale } from "@/lib/locale";
-import { paperMessages } from "@/lib/paper-messages";
 import { authConfig, getVerifiedAccount } from "@/lib/supabase";
 import { isUiPreviewEnabled } from "@/lib/ui-preview";
 
@@ -43,17 +40,7 @@ export default async function AttemptPage({ params, searchParams }: {
   }
 
   if (result.status !== "IN_PROGRESS") {
-    const locale = await getLocale();
-    const pm = paperMessages[locale];
-    return (
-      <main className="status-page">
-        <RecoveryNotice
-          title={pm.attemptSubmittedTitle}
-          description={pm.attemptSubmittedBody}
-          link={{ label: pm.backToHome, href: "/family" }}
-        />
-      </main>
-    );
+    redirect(result.resultUrl);
   }
 
   return <AttemptWorkspace key={result.attemptId} initialSnapshot={result} />;

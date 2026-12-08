@@ -259,6 +259,7 @@ model PaperQuestion {
   questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
   currentInAttempts Attempt[]       @relation("CurrentAttemptQuestion")
   attemptAnswers    AttemptAnswer[]
+  systemGrades      SystemGrade[]
 
   @@id([paperVersionId, position])
   @@unique([paperVersionId, questionVersionId])
@@ -365,6 +366,7 @@ model Attempt {
   paperVersion          PaperVersion      @relation(fields: [paperId, paperVersionId], references: [paperId, id], onDelete: Restrict)
   currentQuestion       PaperQuestion?    @relation("CurrentAttemptQuestion", fields: [paperVersionId, currentQuestionId], references: [paperVersionId, questionVersionId], onDelete: Restrict, onUpdate: Restrict)
   answers               AttemptAnswer[]
+  systemGrades          SystemGrade[]
 
   @@unique([id, familyId, paperVersionId])
   @@unique([learnerId, paperId, attemptNumber])
@@ -419,5 +421,35 @@ enum SubmissionReason {
   DEADLINE
 
   @@map("submission_reason")
+  @@schema("imo_private")
+}
+
+model SystemGrade {
+  attemptId         String        @map("attempt_id") @db.Uuid
+  familyId          String        @map("family_id") @db.Uuid
+  paperVersionId    String        @map("paper_version_id") @db.Uuid
+  questionVersionId String        @map("question_version_id") @db.Uuid
+  verdict           SystemVerdict
+  points            Decimal       @db.Decimal(12, 2)
+  maxPoints         Decimal       @map("max_points") @db.Decimal(12, 2)
+  gradedAt          DateTime      @default(now()) @map("graded_at") @db.Timestamptz(6)
+  attempt           Attempt       @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
+  paperQuestion     PaperQuestion @relation(fields: [paperVersionId, questionVersionId], references: [paperVersionId, questionVersionId], onDelete: Restrict)
+
+  @@id([attemptId, questionVersionId])
+  @@index([familyId])
+  @@index([attemptId, familyId, paperVersionId])
+  @@index([paperVersionId, questionVersionId])
+  @@map("system_grades")
+  @@schema("imo_private")
+}
+
+enum SystemVerdict {
+  CORRECT
+  INCORRECT
+  BLANK
+  INVALID
+
+  @@map("system_verdict")
   @@schema("imo_private")
 }

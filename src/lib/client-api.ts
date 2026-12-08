@@ -5,11 +5,16 @@ export class ClientApiError extends Error {
   }
 }
 
-export async function mutate<Result>(path: string, input: unknown, options: { method?: string; key?: string } = {}) {
+export async function mutate<Result>(
+  path: string,
+  input: unknown,
+  options: { method?: string; key?: string; signal?: AbortSignal } = {},
+) {
   const response = await fetch(path, {
     method: options.method ?? "POST",
     headers: { "Content-Type": "application/json", ...(options.key ? { "Idempotency-Key": options.key } : {}) },
     body: JSON.stringify(input),
+    signal: options.signal,
   });
   return parseResult<Result>(response);
 }

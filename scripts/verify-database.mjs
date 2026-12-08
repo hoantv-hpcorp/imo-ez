@@ -81,8 +81,9 @@ async function verify() {
     `);
     assert.deepEqual(access, { rls_active: true, can_write: false, can_create: false });
 
-    const { rows: [{ attempts_installed: attemptsInstalled }] } = await migrator.query(
-      "select to_regclass('imo_private.attempts') is not null as attempts_installed",
+    const { rows: [{ attempts_installed: attemptsInstalled, grades_installed: gradesInstalled }] } = await migrator.query(
+      `select to_regclass('imo_private.attempts') is not null as attempts_installed,
+              to_regclass('imo_private.system_grades') is not null as grades_installed`,
     );
     if (attemptsInstalled) {
       const { rows: [attemptAccess] } = await runtime.query(`
@@ -99,9 +100,23 @@ async function verify() {
         attempts_rls: true,
         answers_rls: true,
         can_read_prompt: true,
-        can_read_answer: false,
+        can_read_answer: gradesInstalled,
         can_read_solution: false,
         can_lock_paper: false,
+      });
+    }
+    if (gradesInstalled) {
+      const { rows: [gradeAccess] } = await runtime.query(`
+        select row_security_active('imo_private.system_grades'::regclass) as grades_rls,
+               has_table_privilege('imo_private.system_grades', 'SELECT') as can_read_grades,
+               has_table_privilege('imo_private.system_grades', 'INSERT') as can_insert_grades,
+               has_table_privilege('imo_private.system_grades', 'UPDATE, DELETE') as can_mutate_grades
+      `);
+      assert.deepEqual(gradeAccess, {
+        grades_rls: true,
+        can_read_grades: true,
+        can_insert_grades: true,
+        can_mutate_grades: false,
       });
     }
 

@@ -165,6 +165,56 @@ export type SubmissionReceipt = {
 
 export type AttemptReadResponse = AttemptSnapshot | SubmissionReceipt;
 
+export type ChildQuestionOutcome = "CORRECT" | "REVISIT" | "BLANK";
+
+export type AttemptResultQuestion = {
+  questionId: string;
+  number: number;
+  section: string;
+  sectionNumber: number;
+  outcome: ChildQuestionOutcome;
+};
+
+export type AttemptResultTopicHighlight = {
+  topic: string;
+  correctCount: number;
+  totalCount: number;
+};
+
+export type AttemptResultBadge = {
+  code: string;
+  name: string;
+};
+
+export type AttemptResult = {
+  receipt: SubmissionReceipt;
+  learner: {
+    id: string;
+    nickname: string;
+    grade: number;
+  };
+  paper: AttemptPaperSummary;
+  mode: AttemptModeValue;
+  attemptNumber: number;
+  activeDurationSeconds: number;
+  effectivePoints: string;
+  maxPoints: string;
+  provisional: boolean;
+  totalQuestions: number;
+  answeredCount: number;
+  blankCount: number;
+  blankNumbers: number[];
+  correctCount: number;
+  revisitCount: number;
+  bestTopic: AttemptResultTopicHighlight | null;
+  starsEarned: 1 | 2 | 3;
+  retryAddedCount: number;
+  earnedBadges: AttemptResultBadge[];
+  outcomes: AttemptResultQuestion[];
+  reviewUrl: string;
+  homeUrl: string;
+};
+
 const roundNames: Record<Locale, Record<string, { full: string; short: string }>> = {
   vi: {
     PRELIMINARY: { full: "Vòng Loại", short: "Vòng Loại" },
