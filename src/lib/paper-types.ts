@@ -1,10 +1,9 @@
 import type { Locale } from "./messages";
 
 /**
- * Mock Exam, the Practice elapsed-time display and their timers ship in P6.
- * Until then the catalog offers Practice only and attempts show no clock.
+ * Mock Exam, the Practice elapsed-time display and foreground activity timers are enabled in P6.
  */
-export const timedModesEnabled = false;
+export const timedModesEnabled = true;
 
 export type CompletionFilter = "ALL" | "UNSUBMITTED" | "SUBMITTED";
 export type AttemptModeValue = "PRACTICE" | "MOCK";
@@ -164,6 +163,14 @@ export type SubmissionReceipt = {
 };
 
 export type AttemptReadResponse = AttemptSnapshot | SubmissionReceipt;
+
+export type AttemptActivityState = "FOREGROUND" | "HIDDEN" | "PAUSED";
+
+export type AttemptActivityResponse = {
+  acceptedSequence: number;
+  activeDurationSeconds: number;
+  serverNow: string;
+};
 
 export type ChildQuestionOutcome = "CORRECT" | "REVISIT" | "BLANK";
 

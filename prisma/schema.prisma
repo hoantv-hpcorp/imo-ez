@@ -262,10 +262,12 @@ model PaperQuestion {
   section           String
   paperVersion      PaperVersion    @relation(fields: [paperVersionId], references: [id], onDelete: Restrict)
   questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
-  currentInAttempts Attempt[]       @relation("CurrentAttemptQuestion")
+  currentInAttempts Attempt[]          @relation("CurrentAttemptQuestion")
+  activeInAttempts  Attempt[]          @relation("ActiveAttemptQuestion")
   attemptAnswers    AttemptAnswer[]
   systemGrades      SystemGrade[]
   gradeOverrides    GradeOverride[]
+  questionActivities QuestionActivity[]
 
   @@id([paperVersionId, position])
   @@unique([paperVersionId, questionVersionId])
@@ -359,27 +361,34 @@ model Attempt {
   viEnabled             Boolean           @default(true) @map("vi_enabled")
   practiceHintsEnabled  Boolean           @default(true) @map("practice_hints_enabled")
   currentQuestionId     String?           @map("current_question_id") @db.Uuid
-  startedAt             DateTime          @default(now()) @map("started_at") @db.Timestamptz(6)
-  deadlineAt            DateTime?         @map("deadline_at") @db.Timestamptz(6)
-  activeDurationSeconds Int               @default(0) @map("active_duration_seconds")
-  submittedAt           DateTime?         @map("submitted_at") @db.Timestamptz(6)
-  submissionReason      SubmissionReason? @map("submission_reason")
-  systemPoints          Decimal?          @map("system_points") @db.Decimal(12, 2)
-  effectivePoints       Decimal?          @map("effective_points") @db.Decimal(12, 2)
-  maxPoints             Decimal?          @map("max_points") @db.Decimal(12, 2)
-  reviewRevision        Int               @default(0) @map("review_revision")
-  reviewedAt            DateTime?         @map("reviewed_at") @db.Timestamptz(6)
-  reviewedByAccountId   String?           @map("reviewed_by_account_id") @db.Uuid
-  family                Family            @relation(fields: [familyId], references: [id], onDelete: Restrict)
-  learner               Learner           @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
-  paper                 Paper             @relation(fields: [paperId], references: [id], onDelete: Restrict)
-  paperVersion          PaperVersion      @relation(fields: [paperId, paperVersionId], references: [paperId, id], onDelete: Restrict)
-  currentQuestion       PaperQuestion?    @relation("CurrentAttemptQuestion", fields: [paperVersionId, currentQuestionId], references: [paperVersionId, questionVersionId], onDelete: Restrict, onUpdate: Restrict)
-  reviewedBy            Account?          @relation("ReviewedAttempts", fields: [reviewedByAccountId], references: [id], onDelete: Restrict)
+  startedAt             DateTime                 @default(now()) @map("started_at") @db.Timestamptz(6)
+  deadlineAt            DateTime?                @map("deadline_at") @db.Timestamptz(6)
+  activeDurationSeconds Int                      @default(0) @map("active_duration_seconds")
+  activeDurationMs      Int                      @default(0) @map("active_duration_ms")
+  activeSessionId       String?                  @map("active_session_id")
+  activeQuestionId      String?                  @map("active_question_id") @db.Uuid
+  lastActivityAt        DateTime?                @map("last_activity_at") @db.Timestamptz(6)
+  submittedAt           DateTime?                @map("submitted_at") @db.Timestamptz(6)
+  submissionReason      SubmissionReason?        @map("submission_reason")
+  systemPoints          Decimal?                 @map("system_points") @db.Decimal(12, 2)
+  effectivePoints       Decimal?                 @map("effective_points") @db.Decimal(12, 2)
+  maxPoints             Decimal?                 @map("max_points") @db.Decimal(12, 2)
+  reviewRevision        Int                      @default(0) @map("review_revision")
+  reviewedAt            DateTime?                @map("reviewed_at") @db.Timestamptz(6)
+  reviewedByAccountId   String?                  @map("reviewed_by_account_id") @db.Uuid
+  family                Family                   @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  learner               Learner                  @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+  paper                 Paper                    @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  paperVersion          PaperVersion             @relation(fields: [paperId, paperVersionId], references: [paperId, id], onDelete: Restrict)
+  currentQuestion       PaperQuestion?           @relation("CurrentAttemptQuestion", fields: [paperVersionId, currentQuestionId], references: [paperVersionId, questionVersionId], onDelete: Restrict, onUpdate: Restrict)
+  activeQuestion        PaperQuestion?           @relation("ActiveAttemptQuestion", fields: [paperVersionId, activeQuestionId], references: [paperVersionId, questionVersionId], onDelete: Restrict, onUpdate: Restrict)
+  reviewedBy            Account?                 @relation("ReviewedAttempts", fields: [reviewedByAccountId], references: [id], onDelete: Restrict)
   answers               AttemptAnswer[]
   systemGrades          SystemGrade[]
   reviewRevisions       ReviewRevision[]
   gradeOverrides        GradeOverride[]
+  questionActivities    QuestionActivity[]
+  activitySessions      AttemptActivitySession[]
 
   @@unique([id, familyId, paperVersionId])
   @@unique([learnerId, paperId, attemptNumber])
@@ -388,6 +397,8 @@ model Attempt {
   @@index([learnerId, startedAt])
   @@index([paperId, paperVersionId])
   @@index([paperVersionId, currentQuestionId])
+  @@index([paperVersionId, activeQuestionId])
+  @@index([deadlineAt], map: "attempts_overdue_mock_idx", where: { status: "IN_PROGRESS", mode: "MOCK" })
   @@index([reviewedByAccountId])
   @@map("attempts")
   @@schema("imo_private")
@@ -540,5 +551,40 @@ model AcceptedAnswer {
   @@index([questionVersionId])
   @@index([createdByAccountId])
   @@map("accepted_answers")
+  @@schema("imo_private")
+}
+
+model QuestionActivity {
+  attemptId         String        @map("attempt_id") @db.Uuid
+  familyId          String        @map("family_id") @db.Uuid
+  paperVersionId    String        @map("paper_version_id") @db.Uuid
+  questionVersionId String        @map("question_version_id") @db.Uuid
+  activeMs          Int           @default(0) @map("active_ms")
+  activeSeconds     Int           @default(0) @map("active_seconds")
+  updatedAt         DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+  attempt           Attempt       @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
+  paperQuestion     PaperQuestion @relation(fields: [paperVersionId, questionVersionId], references: [paperVersionId, questionVersionId], onDelete: Restrict)
+
+  @@id([attemptId, questionVersionId])
+  @@index([familyId])
+  @@index([attemptId, familyId, paperVersionId])
+  @@index([paperVersionId, questionVersionId])
+  @@map("question_activities")
+  @@schema("imo_private")
+}
+
+model AttemptActivitySession {
+  attemptId        String   @map("attempt_id") @db.Uuid
+  familyId         String   @map("family_id") @db.Uuid
+  paperVersionId   String   @map("paper_version_id") @db.Uuid
+  clientSessionId  String   @map("client_session_id")
+  acceptedSequence Int      @map("accepted_sequence")
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  attempt          Attempt  @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
+
+  @@id([attemptId, clientSessionId])
+  @@index([familyId])
+  @@index([attemptId, familyId, paperVersionId])
+  @@map("attempt_activity_sessions")
   @@schema("imo_private")
 }

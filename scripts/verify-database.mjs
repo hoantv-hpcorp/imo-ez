@@ -59,11 +59,34 @@ async function verify() {
     await Promise.all(clients.map((client) => client.connect()));
     await verifyRole(migrator, "imo_migrator", true);
     await verifyRole(runtime, "imo_app", true);
-    const { rows: [{ catalog_installed: catalogInstalled }] } = await migrator.query(
-      "select to_regclass('imo_private.paper_versions') is not null as catalog_installed",
+    const { rows: [{ catalog_installed: catalogInstalled, timing_installed: timingInstalled }] } = await migrator.query(
+      `select to_regclass('imo_private.paper_versions') is not null as catalog_installed,
+              to_regclass('imo_private.question_activities') is not null as timing_installed`,
     );
     await verifyRole(importer, "imo_importer", catalogInstalled);
-    await verifyRole(worker, "imo_worker", false);
+    await verifyRole(worker, "imo_worker", timingInstalled);
+    if (timingInstalled) {
+      const { rows: [workerPerms] } = await worker.query(`
+        select has_table_privilege('imo_private.attempts', 'SELECT') as can_read_attempts,
+               has_column_privilege('imo_private.attempts', 'status', 'UPDATE') as can_finalize_attempts,
+               has_column_privilege('imo_private.attempts', 'revision', 'UPDATE') as can_edit_revision,
+               has_table_privilege('imo_private.attempt_answers', 'INSERT, UPDATE, DELETE') as can_mutate_answers,
+               has_table_privilege('imo_private.system_grades', 'INSERT') as can_insert_grades,
+               has_table_privilege('imo_private.system_grades', 'UPDATE, DELETE') as can_mutate_grades,
+               has_table_privilege('imo_private.families', 'SELECT, INSERT, UPDATE, DELETE') as family_access,
+               has_column_privilege('imo_private.question_versions', 'solution', 'SELECT') as can_read_solution
+      `);
+      assert.deepEqual(workerPerms, {
+        can_read_attempts: true,
+        can_finalize_attempts: true,
+        can_edit_revision: false,
+        can_mutate_answers: false,
+        can_insert_grades: true,
+        can_mutate_grades: false,
+        family_access: false,
+        can_read_solution: false,
+      });
+    }
     if (catalogInstalled) {
       const { rows: [permissions] } = await importer.query(`
         select has_table_privilege('imo_private.paper_versions', 'INSERT') as can_import,
@@ -146,6 +169,24 @@ async function verify() {
         can_remove_accepted: true,
         can_edit_accepted_text: false,
         can_delete_accepted: false,
+      });
+    }
+    if (timingInstalled) {
+      const { rows: [timingAccess] } = await runtime.query(`
+        select row_security_active('imo_private.question_activities'::regclass) as activities_rls,
+               row_security_active('imo_private.attempt_activity_sessions'::regclass) as sessions_rls,
+               has_table_privilege('imo_private.question_activities', 'SELECT, INSERT, UPDATE') as can_use_activities,
+               has_table_privilege('imo_private.question_activities', 'DELETE') as can_delete_activities,
+               has_table_privilege('imo_private.attempt_activity_sessions', 'SELECT, INSERT, UPDATE') as can_use_sessions,
+               has_table_privilege('imo_private.attempt_activity_sessions', 'DELETE') as can_delete_sessions
+      `);
+      assert.deepEqual(timingAccess, {
+        activities_rls: true,
+        sessions_rls: true,
+        can_use_activities: true,
+        can_delete_activities: false,
+        can_use_sessions: true,
+        can_delete_sessions: false,
       });
     }
 

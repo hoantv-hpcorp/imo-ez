@@ -11,6 +11,8 @@ import {
   isAnswerPresent,
   timedModesEnabled,
   topicLabel,
+  type AttemptActivityResponse,
+  type AttemptActivityState,
   type AttemptAnswerValue,
   type AttemptHintStep,
   type AttemptMediaRef,
@@ -63,6 +65,10 @@ function sameAnswer(left: AttemptAnswerValue | undefined, right: AttemptAnswerVa
 function serializeAnswer(answer: AttemptAnswerValue | undefined): string {
   if (!answer) return "null";
   return "optionId" in answer ? `opt:${answer.optionId}` : `txt:${answer.text}`;
+}
+
+function currentTimeMs(): number {
+  return Date.now();
 }
 
 function formatClock(totalSeconds: number): string {
@@ -153,11 +159,26 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   const [translationOpen, setTranslationOpen] = useState(true);
   const [hintStepIndex, setHintStepIndex] = useState<number | null>(null);
   const [hintAudioFailed, setHintAudioFailed] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [displayElapsedSeconds, setDisplayElapsedSeconds] = useState(initialSnapshot.activeDurationSeconds);
+  const [displayRemainingSeconds, setDisplayRemainingSeconds] = useState<number | null>(() => (
+    initialSnapshot.mode === "MOCK" && initialSnapshot.deadlineAt
+      ? Math.max(0, Math.ceil((Date.parse(initialSnapshot.deadlineAt) - Date.parse(initialSnapshot.serverNow)) / 1000))
+      : null
+  ));
 
   const breakDialogRef = useRef<HTMLDialogElement>(null);
   const summaryDialogRef = useRef<HTMLDialogElement>(null);
   const confirmSubmitRef = useRef<HTMLButtonElement>(null);
   const questionHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  const clientSessionIdRef = useRef<string>("");
+  const activitySeqRef = useRef(0);
+  const clockOffsetMsRef = useRef<number | null>(null);
+  const serverActiveSecondsRef = useRef(initialSnapshot.activeDurationSeconds);
+  const activeAnchorMsRef = useRef(0);
+  const isPausedRef = useRef(false);
+  const expiryCheckInFlightRef = useRef(false);
 
   const committedRef = useRef<CommittedState>(committedFromSnapshot(initialSnapshot));
   const draftRef = useRef({
@@ -183,6 +204,77 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     finalizedRef.current = true;
     setFinalizedNotice(true);
     router.replace(resultUrl);
+  }
+
+  function syncClock(serverNowIso: string, activeSeconds?: number) {
+    const now = currentTimeMs();
+    const parsed = Date.parse(serverNowIso);
+    if (!Number.isNaN(parsed)) {
+      clockOffsetMsRef.current = parsed - now;
+    }
+    if (activeSeconds !== undefined) {
+      serverActiveSecondsRef.current = activeSeconds;
+      activeAnchorMsRef.current = now;
+      setDisplayElapsedSeconds(activeSeconds);
+    }
+  }
+
+  function sendActivity(
+    state: AttemptActivityState,
+    questionId?: string,
+    options?: { keepalive?: boolean },
+  ) {
+    if (finalizedRef.current) return;
+    const qId = questionId ?? draftRef.current.currentQuestionId;
+    if (!qId) return;
+    if (!clientSessionIdRef.current && typeof crypto !== "undefined") {
+      clientSessionIdRef.current = crypto.randomUUID();
+    }
+    if (!clientSessionIdRef.current) return;
+
+    const sequence = ++activitySeqRef.current;
+    const payload = {
+      clientSessionId: clientSessionIdRef.current,
+      sequence,
+      questionId: qId,
+      state,
+    };
+
+    if (options?.keepalive) {
+      void fetch(`/api/attempts/${snapshot.attemptId}/activity`, {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }).catch(() => undefined);
+      return;
+    }
+
+    void mutate<AttemptActivityResponse>(
+      `/api/attempts/${snapshot.attemptId}/activity`,
+      payload,
+      { method: "POST" },
+    )
+      .then((res) => {
+        syncClock(res.serverNow, res.activeDurationSeconds);
+      })
+      .catch((error: unknown) => {
+        if (recoverFamilyAccess(error)) return;
+        if (error instanceof ClientApiError && error.code === "ATTEMPT_FINALIZED") {
+          const url = error.current && typeof error.current === "object" && "resultUrl" in error.current
+            && typeof (error.current as { resultUrl?: unknown }).resultUrl === "string"
+            ? (error.current as { resultUrl: string }).resultUrl
+            : undefined;
+          markFinalized(url);
+        }
+      });
+  }
+
+  function openPauseDialog() {
+    isPausedRef.current = true;
+    setIsPaused(true);
+    sendActivity("PAUSED");
+    breakDialogRef.current?.showModal();
   }
   const flightRef = useRef<Promise<void> | null>(null);
   const rerunAfterFlightRef = useRef(false);
@@ -274,6 +366,9 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   async function leaveAttempt() {
     if (leaving) return;
     setLeaving(true);
+    if (!isPausedRef.current) {
+      sendActivity("HIDDEN", undefined, { keepalive: true });
+    }
     const saved = await settleSaves();
     if (saved) {
       router.push(`/learn/${snapshot.learnerId}`);
@@ -418,6 +513,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
 
           committedRef.current = committedFromSnapshot(updated);
           setSnapshot(updated);
+          syncClock(updated.serverNow, updated.activeDurationSeconds);
 
           if (sentEdits.length > 0) {
             setFieldErrors((prev) => {
@@ -453,7 +549,11 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
               break;
             }
             if (error.code === "ATTEMPT_FINALIZED") {
-              markFinalized();
+              const url = error.current && typeof error.current === "object" && "resultUrl" in error.current
+                && typeof (error.current as { resultUrl?: unknown }).resultUrl === "string"
+                ? (error.current as { resultUrl: string }).resultUrl
+                : undefined;
+              markFinalized(url);
               setSaveState("saved");
               updateSaveIssue(null);
               break;
@@ -579,6 +679,100 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.attemptId]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (clockOffsetMsRef.current === null) {
+      syncClock(snapshot.serverNow, snapshot.activeDurationSeconds);
+    }
+    if (document.visibilityState === "visible" && !isPausedRef.current) {
+      activeAnchorMsRef.current = currentTimeMs();
+      sendActivity("FOREGROUND");
+    }
+
+    const heartbeat = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !isPausedRef.current && !finalizedRef.current) {
+        sendActivity("FOREGROUND");
+      }
+    }, 15_000);
+
+    function handleVisibilityChange() {
+      if (finalizedRef.current) return;
+      if (document.visibilityState === "hidden") {
+        sendActivity("HIDDEN", undefined, { keepalive: true });
+      } else if (document.visibilityState === "visible" && !isPausedRef.current) {
+        activeAnchorMsRef.current = currentTimeMs();
+        sendActivity("FOREGROUND");
+      }
+    }
+
+    function handlePageHide() {
+      sendActivity("HIDDEN", undefined, { keepalive: true });
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", handlePageHide);
+      sendActivity("HIDDEN", undefined, { keepalive: true });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot.attemptId]);
+
+  useEffect(() => {
+    const deadlineMs = snapshot.mode === "MOCK" && snapshot.deadlineAt
+      ? Date.parse(snapshot.deadlineAt)
+      : null;
+
+    const tick = window.setInterval(() => {
+      if (finalizedRef.current) return;
+
+      if (deadlineMs !== null && !Number.isNaN(deadlineMs)) {
+        const offset = clockOffsetMsRef.current ?? 0;
+        const remainingMs = deadlineMs - (currentTimeMs() + offset);
+        const nextRemaining = Math.max(0, Math.ceil(remainingMs / 1000));
+        setDisplayRemainingSeconds(nextRemaining);
+
+        if (remainingMs <= 0 && !expiryCheckInFlightRef.current) {
+          expiryCheckInFlightRef.current = true;
+          void readApi<AttemptReadResponse>(`/api/attempts/${snapshot.attemptId}`)
+            .then((latest) => {
+              if (latest.status !== "IN_PROGRESS") {
+                markFinalized(latest.resultUrl);
+                return;
+              }
+              syncClock(latest.serverNow, latest.activeDurationSeconds);
+              window.setTimeout(() => {
+                expiryCheckInFlightRef.current = false;
+              }, 500);
+            })
+            .catch((error: unknown) => {
+              if (recoverFamilyAccess(error)) return;
+              window.setTimeout(() => {
+                expiryCheckInFlightRef.current = false;
+              }, 1_500);
+            });
+        }
+        return;
+      }
+
+      if (
+        typeof document !== "undefined"
+        && document.visibilityState === "visible"
+        && !isPausedRef.current
+      ) {
+        const localExtra = activeAnchorMsRef.current > 0
+          ? Math.max(0, Math.floor((currentTimeMs() - activeAnchorMsRef.current) / 1000))
+          : 0;
+        setDisplayElapsedSeconds(serverActiveSecondsRef.current + localExtra);
+      }
+    }, 500);
+
+    return () => window.clearInterval(tick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot.attemptId, snapshot.mode, snapshot.deadlineAt]);
+
   async function reloadCommittedAttempt() {
     if (textTimerRef.current !== null) {
       window.clearTimeout(textTimerRef.current);
@@ -615,6 +809,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
       flags: nextFlags,
     };
     setSnapshot(fresh);
+    syncClock(fresh.serverNow, fresh.activeDurationSeconds);
     setAnswers(nextAnswers);
     setFlags(nextFlags);
     setCurrentQuestionId(nextQuestionId);
@@ -673,6 +868,9 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
       editGenRef.current += 1;
       draftRef.current = { ...draftRef.current, currentQuestionId: nextQuestionId };
       setCurrentQuestionId(nextQuestionId);
+      if (typeof document !== "undefined" && document.visibilityState === "visible" && !isPausedRef.current) {
+        sendActivity("FOREGROUND", nextQuestionId);
+      }
     }
     scheduleSave(0);
     requestAnimationFrame(() => questionHeadingRef.current?.focus());
@@ -798,13 +996,10 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
       ? pm.unsavedState
       : pm.savedState;
 
-  const remainingSeconds = isMock && snapshot.deadlineAt
-    ? Math.max(0, Math.floor((Date.parse(snapshot.deadlineAt) - Date.parse(snapshot.serverNow)) / 1000))
-    : null;
-  const showTimer = timedModesEnabled && (isMock ? remainingSeconds !== null : snapshot.showElapsed);
+  const showTimer = timedModesEnabled && (isMock ? displayRemainingSeconds !== null : snapshot.showElapsed);
   const timerDisplay = isMock
-    ? formatClock(remainingSeconds ?? 0)
-    : formatClock(snapshot.activeDurationSeconds);
+    ? formatClock(displayRemainingSeconds ?? 0)
+    : formatClock(displayElapsedSeconds);
 
   return (
     <div className="attempt-shell">
@@ -841,7 +1036,8 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
               type="button"
               className="button button-icon"
               aria-label={m.pause}
-              onClick={() => breakDialogRef.current?.showModal()}
+              aria-pressed={isPaused}
+              onClick={openPauseDialog}
             >
               <Icon name="pause" />
             </button>
@@ -1207,7 +1403,17 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
         ref={breakDialogRef}
         className="modal"
         aria-labelledby="break-title"
-        onClose={() => setLeaveBlocked(false)}
+        onClose={() => {
+          setLeaveBlocked(false);
+          if (!isMock && isPausedRef.current) {
+            isPausedRef.current = false;
+            setIsPaused(false);
+            activeAnchorMsRef.current = currentTimeMs();
+            if (!finalizedRef.current && typeof document !== "undefined" && document.visibilityState === "visible") {
+              sendActivity("FOREGROUND");
+            }
+          }
+        }}
       >
         <h2 id="break-title">
           {leaveBlocked ? pm.leaveUnsavedTitle : isMock ? pm.leaveMockTitle : pm.pauseTitle}
