@@ -1097,7 +1097,8 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
       )}
 
       <main className="attempt-body">
-        <article className="question-card card" aria-labelledby="question">
+        <div className="question-column">
+          <article className="question-card card" aria-labelledby="question">
           <div className="question-header">
             <h2 id="question" tabIndex={-1} ref={questionHeadingRef}>
               {`${m.question} ${question.number}`}
@@ -1138,12 +1139,12 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
             <div className="translation-panel" id="question-translation" hidden={!translationOpen}>
               {hasTranslation && (
                 <p>
-                  <strong>{m.translation}:</strong> <span lang="vi">{question.translation}</span>
+                  <span className="vi-label">{m.translation}:</span> <span lang="vi">{question.translation}</span>
                 </p>
               )}
               {glossary.length > 0 && (
                 <p className="question-glossary">
-                  <strong>{pm.glossaryHeading}</strong>{" "}
+                  <span className="vi-label">{pm.glossaryHeading}</span>
                   {glossary.map((item, idx) => (
                     <span key={`${item.en}-${idx}`}>
                       {idx > 0 ? " · " : ""}
@@ -1291,7 +1292,35 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
               )}
             </div>
           )}
-        </article>
+          </article>
+
+          <div className="question-nav">
+            <button
+              type="button"
+              className="button button-line"
+              disabled={currentIndex === 0}
+              onClick={() => {
+                const prev = questions[currentIndex - 1];
+                if (prev) goToQuestion(prev.questionId);
+              }}
+            >
+              <Icon name="left" />
+              {m.previous}
+            </button>
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={currentIndex >= total - 1}
+              onClick={() => {
+                const next = questions[currentIndex + 1];
+                if (next) goToQuestion(next.questionId);
+              }}
+            >
+              {m.next}
+              <Icon name="right" />
+            </button>
+          </div>
+        </div>
 
         <nav className="question-jump card" aria-label={m.questions}>
           <div className="question-jump-heading">
@@ -1358,43 +1387,16 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
 
       <footer className="attempt-footer">
         <div>
-          <button
-            type="button"
-            className="button button-line"
-            disabled={currentIndex === 0}
-            onClick={() => {
-              const prev = questions[currentIndex - 1];
-              if (prev) goToQuestion(prev.questionId);
-            }}
-          >
-            <Icon name="left" />
-            {m.previous}
-          </button>
-
           <p>{m.encouragement}</p>
-
           <button
             type="button"
-            className="button"
+            className="button button-sun"
             onClick={() => {
               setSubmitDialogError(null);
               summaryDialogRef.current?.showModal();
             }}
           >
             {pm.submitAction}
-          </button>
-
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={currentIndex >= total - 1}
-            onClick={() => {
-              const next = questions[currentIndex + 1];
-              if (next) goToQuestion(next.questionId);
-            }}
-          >
-            {m.next}
-            <Icon name="right" />
           </button>
         </div>
       </footer>

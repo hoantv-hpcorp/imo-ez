@@ -23,7 +23,7 @@ export default async function LearnerPage({ params }: {
       initialCatalog = await getLearnerCatalog(
         account,
         learnerId,
-        new URLSearchParams({ completion: active === "papers" ? "UNSUBMITTED" : "ALL" }),
+        new URLSearchParams({ completion: "ALL" }),
       );
     } catch (error) {
       if (error instanceof ApiProblem) {

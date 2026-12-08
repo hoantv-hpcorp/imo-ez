@@ -75,6 +75,8 @@ button:disabled { cursor: default; }
 .button:disabled { opacity: .55; }
 .button-primary { background: var(--leaf); color: var(--card); box-shadow: 0 3px 0 var(--leaf-deep); }
 .button-primary:hover { background: var(--leaf-deep); }
+.button-sun { background: var(--sun); color: #3d2a00; box-shadow: 0 3px 0 #d99a12; }
+.button-sun:hover { background: #f5b526; }
 .button-line { background: var(--card); border-color: var(--line-strong); }
 .button-icon { padding: 0; }
 .button-hint { color: var(--plum-deep); background: var(--plum-tint); }
