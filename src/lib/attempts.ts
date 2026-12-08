@@ -46,12 +46,12 @@ type StoredContent = {
   hints?: unknown;
 };
 
-async function databaseNow(tx: Prisma.TransactionClient): Promise<Date> {
+export async function databaseNow(tx: Prisma.TransactionClient): Promise<Date> {
   const [row] = await tx.$queryRaw<{ instant: Date }[]>`select clock_timestamp() as instant`;
   return row.instant;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -72,7 +72,7 @@ function parseSupport(raw: unknown): StoredSupport {
   return null;
 }
 
-function parseOptions(raw: unknown): StoredOption[] {
+export function parseOptions(raw: unknown): StoredOption[] {
   if (!Array.isArray(raw)) return [];
   const options: StoredOption[] = [];
   for (const item of raw) {
@@ -101,7 +101,7 @@ function parseHints(raw: unknown): StoredHint[] {
   return hints;
 }
 
-const attemptSelect = {
+export const attemptSelect = {
   id: true,
   familyId: true,
   learnerId: true,
@@ -121,12 +121,13 @@ const attemptSelect = {
   submittedAt: true,
   submissionReason: true,
   systemPoints: true,
+  effectivePoints: true,
   maxPoints: true,
 } as const;
 
-type AttemptRow = Prisma.AttemptGetPayload<{ select: typeof attemptSelect }>;
+export type AttemptRow = Prisma.AttemptGetPayload<{ select: typeof attemptSelect }>;
 
-function toSubmissionReceipt(attempt: AttemptRow): SubmissionReceipt {
+export function toSubmissionReceipt(attempt: AttemptRow): SubmissionReceipt {
   if (
     attempt.status === "IN_PROGRESS"
     || !attempt.submittedAt
@@ -147,7 +148,7 @@ function toSubmissionReceipt(attempt: AttemptRow): SubmissionReceipt {
   };
 }
 
-async function buildAttemptSnapshot(
+export async function buildAttemptSnapshot(
   tx: Prisma.TransactionClient,
   attempt: AttemptRow,
   now?: Date,
@@ -714,13 +715,15 @@ export function saveAttempt(
       where id = ${attemptId}::uuid and family_id = ${member.familyId}::uuid
       for update
     `;
-    if (!locked) throw new ApiProblem(404, "NOT_FOUND");
-
-    const attempt = await tx.attempt.findUnique({
-      where: { id: locked.id },
+    const attempt = await tx.attempt.findFirst({
+      where: { id: locked?.id ?? attemptId, familyId: member.familyId },
       select: attemptSelect,
     });
     if (!attempt) throw new ApiProblem(404, "NOT_FOUND");
+    if (attempt.status !== "IN_PROGRESS") {
+      throw new ApiProblem(409, "ATTEMPT_FINALIZED", { current: toSubmissionReceipt(attempt) });
+    }
+    if (!locked) throw new ApiProblem(404, "NOT_FOUND");
 
     const placements = await tx.paperQuestion.findMany({
       where: { paperVersionId: attempt.paperVersionId },

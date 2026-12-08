@@ -16,6 +16,7 @@ import {
   type AttemptMediaRef,
   type AttemptReadResponse,
   type AttemptSnapshot,
+  type SubmissionReceipt,
 } from "@/lib/paper-types";
 import { LanguageSwitch } from "./branding";
 import { Icon } from "./icons";
@@ -24,6 +25,7 @@ import { FieldError, RecoveryNotice } from "./ui-states";
 
 type SaveState = "saved" | "saving" | "unsaved";
 type SaveIssue = "offline" | "failed" | "stale" | null;
+type SubmitPhase = "idle" | "saving" | "submitting" | "checking" | "retry";
 
 type CommittedState = {
   revision: number;
@@ -143,6 +145,9 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   const [finalizedNotice, setFinalizedNotice] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [leaveBlocked, setLeaveBlocked] = useState(false);
+  const [submitPhase, setSubmitPhase] = useState<SubmitPhase>("idle");
+  const [submitConfirmed, setSubmitConfirmed] = useState(false);
+  const [submitDialogError, setSubmitDialogError] = useState<string | null>(null);
   const router = useRouter();
 
   const [translationOpen, setTranslationOpen] = useState(true);
@@ -151,6 +156,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
 
   const breakDialogRef = useRef<HTMLDialogElement>(null);
   const summaryDialogRef = useRef<HTMLDialogElement>(null);
+  const confirmSubmitRef = useRef<HTMLButtonElement>(null);
   const questionHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const committedRef = useRef<CommittedState>(committedFromSnapshot(initialSnapshot));
@@ -173,9 +179,10 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     setSaveIssue(next);
   }
 
-  function markFinalized() {
+  function markFinalized(resultUrl = `/attempts/${snapshot.attemptId}/result`) {
     finalizedRef.current = true;
     setFinalizedNotice(true);
+    router.replace(resultUrl);
   }
   const flightRef = useRef<Promise<void> | null>(null);
   const rerunAfterFlightRef = useRef(false);
@@ -275,6 +282,87 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     setLeaving(false);
     setLeaveBlocked(true);
     if (!breakDialogRef.current?.open) breakDialogRef.current?.showModal();
+  }
+
+  async function confirmSubmission() {
+    if (submitPhase === "submitting" || submitPhase === "checking") return;
+    setSubmitConfirmed(true);
+    setSubmitDialogError(null);
+
+    if (rejectedAnswersRef.current.size > 0 || Object.keys(fieldErrors).length > 0) {
+      setSubmitDialogError(pm.submitFixInvalidAnswers);
+      return;
+    }
+    if (saveIssueRef.current === "stale") {
+      return;
+    }
+
+    setSubmitPhase("saving");
+    const saved = await settleSaves();
+    if (finalizedRef.current) return;
+    if (!saved || saveIssueRef.current !== null || rejectedAnswersRef.current.size > 0) {
+      setSubmitPhase("idle");
+      if (rejectedAnswersRef.current.size > 0) {
+        setSubmitDialogError(pm.submitFixInvalidAnswers);
+      }
+      return;
+    }
+
+    setSubmitPhase("submitting");
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+    try {
+      const receipt = await mutate<SubmissionReceipt>(
+        `/api/attempts/${snapshot.attemptId}/submit`,
+        { revision: committedRef.current.revision },
+        { method: "POST", signal: controller.signal },
+      );
+      window.clearTimeout(timeoutId);
+      finalizedRef.current = true;
+      summaryDialogRef.current?.close();
+      router.replace(receipt.resultUrl);
+      return;
+    } catch (error) {
+      window.clearTimeout(timeoutId);
+      if (recoverFamilyAccess(error)) return;
+
+      if (error instanceof ClientApiError && error.code === "ATTEMPT_REVISION_STALE") {
+        if (error.current && typeof error.current === "object" && "questions" in error.current) {
+          staleSnapshotRef.current = error.current as AttemptSnapshot;
+        }
+        setSaveState("unsaved");
+        updateSaveIssue("stale");
+        setSubmitPhase("idle");
+        return;
+      }
+
+      // Timeout, network drop, or temporary error: check attempt status before offering retry (AC-68/AC-69).
+      setSubmitPhase("checking");
+      try {
+        const latest = await readApi<AttemptReadResponse>(`/api/attempts/${snapshot.attemptId}`);
+        if (latest.status !== "IN_PROGRESS") {
+          finalizedRef.current = true;
+          summaryDialogRef.current?.close();
+          router.replace(latest.resultUrl);
+          return;
+        }
+        if (latest.revision !== committedRef.current.revision) {
+          staleSnapshotRef.current = latest;
+          setSaveState("unsaved");
+          updateSaveIssue("stale");
+          setSubmitPhase("idle");
+          return;
+        }
+        setSubmitConfirmed(false);
+        setSubmitPhase("retry");
+        requestAnimationFrame(() => confirmSubmitRef.current?.focus());
+      } catch (checkError) {
+        if (recoverFamilyAccess(checkError)) return;
+        setSubmitConfirmed(false);
+        setSubmitPhase("retry");
+        requestAnimationFrame(() => confirmSubmitRef.current?.focus());
+      }
+    }
   }
 
   async function runSaveLoop() {
@@ -658,7 +746,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
         <RecoveryNotice
           title={pm.attemptSubmittedTitle}
           description={pm.attemptSubmittedBody}
-          link={{ label: pm.backToHome, href: `/learn/${snapshot.learnerId}` }}
+          link={{ label: pm.viewResultAction, href: `/attempts/${snapshot.attemptId}/result` }}
         />
       </main>
     );
@@ -1092,9 +1180,12 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
           <button
             type="button"
             className="button"
-            onClick={() => summaryDialogRef.current?.showModal()}
+            onClick={() => {
+              setSubmitDialogError(null);
+              summaryDialogRef.current?.showModal();
+            }}
           >
-            {m.reviewAnswers}
+            {pm.submitAction}
           </button>
 
           <button
@@ -1151,8 +1242,22 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
         </div>
       </dialog>
 
-      <dialog ref={summaryDialogRef} className="modal" aria-labelledby="summary-title">
-        <h2 id="summary-title">{pm.summaryDialogTitle}</h2>
+      <dialog
+        ref={summaryDialogRef}
+        className="modal submit-dialog"
+        aria-labelledby="summary-title"
+        onCancel={(event) => {
+          if (submitPhase === "submitting" || submitPhase === "checking" || submitPhase === "saving") {
+            event.preventDefault();
+          }
+        }}
+        onClose={() => {
+          setSubmitConfirmed(false);
+          setSubmitDialogError(null);
+          if (submitPhase !== "retry") setSubmitPhase("idle");
+        }}
+      >
+        <h2 id="summary-title">{pm.submitDialogTitle}</h2>
         <dl className="review-summary">
           <div className="tint-leaf">
             <dt>{pm.summaryAnswered}</dt>
@@ -1173,15 +1278,85 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
             : pm.summaryAllAnswered}
           {flaggedNumbers.length > 0 ? ` ${pm.summaryFlaggedList(flaggedNumbers.join(", "))}` : ""}
         </p>
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="button button-primary"
-            onClick={() => summaryDialogRef.current?.close()}
-          >
-            {pm.returnToQuestions}
-          </button>
-        </div>
+
+        {(() => {
+          const busy = submitPhase === "saving" || submitPhase === "submitting" || submitPhase === "checking";
+          let statusText = "";
+          if (submitPhase === "checking") {
+            statusText = pm.submitCheckingStatus;
+          } else if (submitPhase === "submitting") {
+            statusText = pm.submitSubmitting;
+          } else if (submitPhase === "saving") {
+            statusText = pm.submitSavingPending;
+          } else if (submitDialogError) {
+            statusText = submitDialogError;
+          } else if (submitConfirmed && saveIssue === "offline") {
+            statusText = `${pm.offlineNotice} ${pm.offlineCloseWarning}`;
+          } else if (submitConfirmed && saveIssue === "failed") {
+            statusText = pm.saveFailedNotice;
+          } else if (submitConfirmed && saveIssue === "stale") {
+            statusText = pm.staleNotice;
+          } else if (submitPhase === "retry") {
+            statusText = pm.submitStillOpen;
+          }
+
+          const showRetrySave = submitConfirmed && saveIssue === "failed" && !busy;
+          const showReloadSaved = submitConfirmed && saveIssue === "stale" && !busy;
+
+          return (
+            <>
+              {statusText && (
+                <p className="submit-status" role="status" aria-live="polite">
+                  {statusText}
+                </p>
+              )}
+              {(showRetrySave || showReloadSaved) && (
+                <div className="submit-recovery">
+                  {showRetrySave && (
+                    <button
+                      type="button"
+                      className="button button-line"
+                      onClick={() => void confirmSubmission()}
+                    >
+                      {pm.retrySaveAction}
+                    </button>
+                  )}
+                  {showReloadSaved && (
+                    <button
+                      type="button"
+                      className="button button-line"
+                      onClick={() => {
+                        summaryDialogRef.current?.close();
+                        void reloadCommittedAttempt();
+                      }}
+                    >
+                      {pm.reloadSavedAction}
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="button button-line"
+                  disabled={busy}
+                  onClick={() => summaryDialogRef.current?.close()}
+                >
+                  {pm.returnToQuestions}
+                </button>
+                <button
+                  ref={confirmSubmitRef}
+                  type="button"
+                  className="button button-primary"
+                  disabled={busy || (submitConfirmed && saveIssue !== null)}
+                  onClick={() => void confirmSubmission()}
+                >
+                  {submitPhase === "retry" ? pm.retrySubmitAction : pm.submitAction}
+                </button>
+              </div>
+            </>
+          );
+        })()}
       </dialog>
     </div>
   );
