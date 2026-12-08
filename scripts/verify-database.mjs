@@ -81,9 +81,10 @@ async function verify() {
     `);
     assert.deepEqual(access, { rls_active: true, can_write: false, can_create: false });
 
-    const { rows: [{ attempts_installed: attemptsInstalled, grades_installed: gradesInstalled }] } = await migrator.query(
+    const { rows: [{ attempts_installed: attemptsInstalled, grades_installed: gradesInstalled, reviews_installed: reviewsInstalled }] } = await migrator.query(
       `select to_regclass('imo_private.attempts') is not null as attempts_installed,
-              to_regclass('imo_private.system_grades') is not null as grades_installed`,
+              to_regclass('imo_private.system_grades') is not null as grades_installed,
+              to_regclass('imo_private.review_revisions') is not null as reviews_installed`,
     );
     if (attemptsInstalled) {
       const { rows: [attemptAccess] } = await runtime.query(`
@@ -117,6 +118,34 @@ async function verify() {
         can_read_grades: true,
         can_insert_grades: true,
         can_mutate_grades: false,
+      });
+    }
+    if (reviewsInstalled) {
+      const { rows: [reviewAccess] } = await runtime.query(`
+        select row_security_active('imo_private.review_revisions'::regclass) as revisions_rls,
+               row_security_active('imo_private.grade_overrides'::regclass) as overrides_rls,
+               row_security_active('imo_private.accepted_answers'::regclass) as accepted_rls,
+               has_table_privilege('imo_private.review_revisions', 'SELECT') as can_read_revisions,
+               has_table_privilege('imo_private.review_revisions', 'INSERT') as can_insert_revisions,
+               has_table_privilege('imo_private.review_revisions', 'UPDATE, DELETE') as can_mutate_revisions,
+               has_table_privilege('imo_private.grade_overrides', 'SELECT, INSERT, UPDATE, DELETE') as can_manage_overrides,
+               has_table_privilege('imo_private.accepted_answers', 'SELECT, INSERT') as can_use_accepted,
+               has_column_privilege('imo_private.accepted_answers', 'removed_at', 'UPDATE') as can_remove_accepted,
+               has_column_privilege('imo_private.accepted_answers', 'raw_text', 'UPDATE') as can_edit_accepted_text,
+               has_table_privilege('imo_private.accepted_answers', 'DELETE') as can_delete_accepted
+      `);
+      assert.deepEqual(reviewAccess, {
+        revisions_rls: true,
+        overrides_rls: true,
+        accepted_rls: true,
+        can_read_revisions: true,
+        can_insert_revisions: true,
+        can_mutate_revisions: false,
+        can_manage_overrides: true,
+        can_use_accepted: true,
+        can_remove_accepted: true,
+        can_edit_accepted_text: false,
+        can_delete_accepted: false,
       });
     }
 

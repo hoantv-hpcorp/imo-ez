@@ -1,13 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 import { SectionUnavailable } from "@/components/learning-shell";
-import { RecoveryNotice } from "@/components/ui-states";
+import { ParentReview } from "@/components/parent-review";
 import { ApiProblem } from "@/lib/app-api";
-import { getAttemptResult } from "@/lib/grading";
-import { getLocale } from "@/lib/locale";
-import { paperMessages } from "@/lib/paper-messages";
+import { getAttemptReview } from "@/lib/review";
 import { authConfig, getVerifiedAccount } from "@/lib/supabase";
 
-export default async function ParentReviewPlaceholderPage({ params }: {
+export default async function ParentReviewPage({ params }: {
   params: Promise<{ attemptId: string }>;
 }) {
   const { attemptId } = await params;
@@ -16,8 +14,9 @@ export default async function ParentReviewPlaceholderPage({ params }: {
   const account = await getVerifiedAccount();
   if (!account) redirect("/login");
 
+  let snapshot;
   try {
-    await getAttemptResult(account, attemptId);
+    snapshot = await getAttemptReview(account, attemptId);
   } catch (error) {
     if (error instanceof ApiProblem) {
       if (error.code === "ATTEMPT_NOT_SUBMITTED") redirect(`/attempts/${attemptId}`);
@@ -28,15 +27,5 @@ export default async function ParentReviewPlaceholderPage({ params }: {
     throw error;
   }
 
-  const locale = await getLocale();
-  const pm = paperMessages[locale];
-  return (
-    <main className="status-page">
-      <RecoveryNotice
-        title={pm.reviewComingTitle}
-        description={pm.reviewComingBody}
-        link={{ label: pm.backToResult, href: `/attempts/${attemptId}/result` }}
-      />
-    </main>
-  );
+  return <ParentReview initialSnapshot={snapshot} />;
 }

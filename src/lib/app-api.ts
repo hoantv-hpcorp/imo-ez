@@ -20,13 +20,17 @@ export function appOrigin(request: NextRequest) {
   return process.env.APP_ORIGIN ? new URL(process.env.APP_ORIGIN).origin : request.nextUrl.origin;
 }
 
-export async function jsonInput(request: NextRequest) {
+export function requireOrigin(request: NextRequest) {
   if (request.headers.get("origin") !== appOrigin(request)) throw new ApiProblem(403, "INVALID_ORIGIN");
+}
+
+export async function jsonInput(request: NextRequest, maxBytes = 8_192) {
+  requireOrigin(request);
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     throw new ApiProblem(422, "INVALID_INPUT");
   }
   const body = await request.text();
-  if (body.length > 8_192) throw new ApiProblem(422, "INVALID_INPUT");
+  if (body.length > maxBytes) throw new ApiProblem(422, "INVALID_INPUT");
   try {
     const data: unknown = JSON.parse(body);
     if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
