@@ -5,6 +5,7 @@ import { ApiProblem } from "./app-api";
 import { withAccountTransaction } from "./database";
 import { checkReceipt, fingerprint, requireMembership } from "./family";
 import { inputId, resourceId } from "./family-commands";
+import { finalizeAttemptInTransaction } from "./grading";
 import {
   isAnswerPresent,
   timedModesEnabled,
@@ -118,6 +119,10 @@ export const attemptSelect = {
   startedAt: true,
   deadlineAt: true,
   activeDurationSeconds: true,
+  activeDurationMs: true,
+  activeSessionId: true,
+  activeQuestionId: true,
+  lastActivityAt: true,
   submittedAt: true,
   submissionReason: true,
   systemPoints: true,
@@ -458,19 +463,27 @@ export function startAttempt(
       select: attemptSelect,
     });
     if (existing) {
-      const snapshot = await buildAttemptSnapshot(tx, existing, now);
-      const response: AttemptStartResponse = { ...snapshot, created: false };
-      await tx.familyActionReceipt.create({
-        data: {
-          accountId: account.id,
+      if (existing.mode === "MOCK" && existing.deadlineAt != null && now >= existing.deadlineAt) {
+        await finalizeAttemptInTransaction(tx, {
+          attemptId: existing.id,
           familyId: member.familyId,
-          action,
-          key,
-          fingerprint: requestHash,
-          result: response as unknown as Prisma.InputJsonObject,
-        },
-      });
-      return response;
+          reason: "DEADLINE",
+        });
+      } else {
+        const snapshot = await buildAttemptSnapshot(tx, existing, now);
+        const response: AttemptStartResponse = { ...snapshot, created: false };
+        await tx.familyActionReceipt.create({
+          data: {
+            accountId: account.id,
+            familyId: member.familyId,
+            action,
+            key,
+            fingerprint: requestHash,
+            result: response as unknown as Prisma.InputJsonObject,
+          },
+        });
+        return response;
+      }
     }
 
     const paper = await tx.paper.findUnique({
@@ -558,7 +571,16 @@ export function getAttempt(account: VerifiedAccount, attemptParam: string): Prom
     });
     if (!attempt) throw new ApiProblem(404, "NOT_FOUND");
     if (attempt.status !== "IN_PROGRESS") return toSubmissionReceipt(attempt);
-    return buildAttemptSnapshot(tx, attempt);
+
+    const now = await databaseNow(tx);
+    if (attempt.mode === "MOCK" && attempt.deadlineAt != null && now >= attempt.deadlineAt) {
+      return finalizeAttemptInTransaction(tx, {
+        attemptId: attempt.id,
+        familyId: member.familyId,
+        reason: "DEADLINE",
+      });
+    }
+    return buildAttemptSnapshot(tx, attempt, now);
   });
 }
 
@@ -702,13 +724,15 @@ function validatePatchInput(
   };
 }
 
-export function saveAttempt(
+export async function saveAttempt(
   account: VerifiedAccount,
   attemptParam: string,
   body: Record<string, unknown>,
 ): Promise<AttemptSnapshot> {
   const attemptId = resourceId(attemptParam);
-  return withAccountTransaction(account, async (tx) => {
+  const outcome = await withAccountTransaction<
+    { ok: true; snapshot: AttemptSnapshot } | { ok: false; finalized: SubmissionReceipt }
+  >(account, async (tx) => {
     const member = await requireMembership(tx, account.id);
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       select id from imo_private.attempts
@@ -724,6 +748,17 @@ export function saveAttempt(
       throw new ApiProblem(409, "ATTEMPT_FINALIZED", { current: toSubmissionReceipt(attempt) });
     }
     if (!locked) throw new ApiProblem(404, "NOT_FOUND");
+
+    const now = await databaseNow(tx);
+    if (attempt.mode === "MOCK" && attempt.deadlineAt != null && now >= attempt.deadlineAt) {
+      // Commit deadline finalization before rejecting the late write with 409 ATTEMPT_FINALIZED.
+      const finalized = await finalizeAttemptInTransaction(tx, {
+        attemptId: attempt.id,
+        familyId: member.familyId,
+        reason: "DEADLINE",
+      });
+      return { ok: false, finalized };
+    }
 
     const placements = await tx.paperQuestion.findMany({
       where: { paperVersionId: attempt.paperVersionId },
@@ -749,11 +784,6 @@ export function saveAttempt(
 
     const patch = validatePatchInput(body, questionsById);
 
-    if (attempt.status !== "IN_PROGRESS") {
-      throw new ApiProblem(409, "ATTEMPT_FINALIZED", { current: toSubmissionReceipt(attempt) });
-    }
-
-    const now = await databaseNow(tx);
     if (patch.revision !== attempt.revision) {
       const current = await buildAttemptSnapshot(tx, attempt, now);
       throw new ApiProblem(409, "ATTEMPT_REVISION_STALE", { current });
@@ -763,13 +793,13 @@ export function saveAttempt(
     // questions on one device does not make another device's next answer save stale.
     const positionChanged = patch.hasCurrentQuestion && patch.currentQuestionId !== attempt.currentQuestionId;
     if (patch.edits.length === 0) {
-      if (!positionChanged) return buildAttemptSnapshot(tx, attempt, now);
+      if (!positionChanged) return { ok: true, snapshot: await buildAttemptSnapshot(tx, attempt, now) };
       const moved = await tx.attempt.update({
         where: { id: attempt.id },
         data: { currentQuestionId: patch.currentQuestionId },
         select: attemptSelect,
       });
-      return buildAttemptSnapshot(tx, moved, now);
+      return { ok: true, snapshot: await buildAttemptSnapshot(tx, moved, now) };
     }
 
     // One statement per edit: an answer-only edit keeps the saved flag and a flag-only edit keeps the saved answer.
@@ -809,6 +839,11 @@ export function saveAttempt(
       select: attemptSelect,
     });
 
-    return buildAttemptSnapshot(tx, updated, now);
+    return { ok: true, snapshot: await buildAttemptSnapshot(tx, updated, now) };
   });
+
+  if (!outcome.ok) {
+    throw new ApiProblem(409, "ATTEMPT_FINALIZED", { current: outcome.finalized });
+  }
+  return outcome.snapshot;
 }

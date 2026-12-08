@@ -129,6 +129,12 @@ const reviewAttemptSelect = {
       reason: true,
     },
   },
+  questionActivities: {
+    select: {
+      questionVersionId: true,
+      activeSeconds: true,
+    },
+  },
 } satisfies Prisma.AttemptSelect;
 
 function toMediaRef(media: {
@@ -174,6 +180,7 @@ async function buildReviewSnapshot(
   const answerByQuestion = new Map(attempt.answers.map((row) => [row.questionVersionId, row]));
   const gradeByQuestion = new Map(attempt.systemGrades.map((row) => [row.questionVersionId, row]));
   const overrideByQuestion = new Map(attempt.gradeOverrides.map((row) => [row.questionVersionId, row]));
+  const activityByQuestion = new Map(attempt.questionActivities.map((row) => [row.questionVersionId, row.activeSeconds]));
 
   const acceptedByQuestion = new Map<string, AcceptedAnswerEntry[]>();
   if (canManageAcceptedAnswers) {
@@ -293,7 +300,7 @@ async function buildReviewSnapshot(
       answer,
       answered: isAnswerPresent(answer),
       flagged: saved?.flagged ?? false,
-      durationSeconds: null,
+      durationSeconds: activityByQuestion.get(qv.id) ?? null,
       systemVerdict,
       systemPoints,
       effectiveVerdict,

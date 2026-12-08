@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma, SystemVerdict } from "@/generated/prisma/client";
+import { closeActiveIntervalForFinalization } from "./activity-timing";
 import { ApiProblem } from "./app-api";
 import {
   attemptSelect,
@@ -253,6 +254,7 @@ export async function finalizeAttemptInTransaction(
 
   const systemPointsText = centsToString(systemPointsCents);
   const maxPointsText = centsToString(maxPointsCents);
+  const finalTiming = await closeActiveIntervalForFinalization(tx, attempt, submittedAt);
 
   // Update attempt status to SUBMITTED before inserting system_grades so RLS confirms
   // the attempt is finalized and seals attempt_answers against further edits.
@@ -265,6 +267,11 @@ export async function finalizeAttemptInTransaction(
       systemPoints: systemPointsText,
       effectivePoints: systemPointsText,
       maxPoints: maxPointsText,
+      activeDurationMs: finalTiming.activeDurationMs,
+      activeDurationSeconds: finalTiming.activeDurationSeconds,
+      activeSessionId: null,
+      activeQuestionId: null,
+      lastActivityAt: null,
     },
     select: attemptSelect,
   });
@@ -317,7 +324,7 @@ export function getAttemptResult(
 
   return withAccountTransaction(account, async (tx) => {
     const member = await requireMembership(tx, account.id);
-    const attempt = await tx.attempt.findFirst({
+    const loadResultAttempt = () => tx.attempt.findFirst({
       where: { id: attemptId, familyId: member.familyId },
       select: {
         ...attemptSelect,
@@ -374,11 +381,27 @@ export function getAttemptResult(
         },
       },
     });
+
+    let attempt = await loadResultAttempt();
     if (!attempt) throw new ApiProblem(404, "NOT_FOUND");
     if (attempt.status === "IN_PROGRESS") {
-      throw new ApiProblem(409, "ATTEMPT_NOT_SUBMITTED", {
-        current: { attemptId: attempt.id, status: attempt.status },
-      });
+      if (attempt.mode === "MOCK" && attempt.deadlineAt != null) {
+        const now = await databaseNow(tx);
+        if (now >= attempt.deadlineAt) {
+          await finalizeAttemptInTransaction(tx, {
+            attemptId: attempt.id,
+            familyId: member.familyId,
+            reason: "DEADLINE",
+          });
+          attempt = await loadResultAttempt();
+          if (!attempt) throw new ApiProblem(404, "NOT_FOUND");
+        }
+      }
+      if (attempt.status === "IN_PROGRESS") {
+        throw new ApiProblem(409, "ATTEMPT_NOT_SUBMITTED", {
+          current: { attemptId: attempt.id, status: attempt.status },
+        });
+      }
     }
 
     const receipt = toSubmissionReceipt(attempt);
