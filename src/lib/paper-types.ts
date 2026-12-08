@@ -215,6 +215,105 @@ export type AttemptResult = {
   homeUrl: string;
 };
 
+export type SystemVerdictValue = "CORRECT" | "INCORRECT" | "BLANK" | "INVALID";
+export type OverrideVerdictValue = "CORRECT" | "INCORRECT";
+
+export type ReviewOverride = {
+  verdict: OverrideVerdictValue;
+  reason: string | null;
+  points: string;
+};
+
+export type AcceptedAnswerEntry = {
+  id: string;
+  text: string;
+  createdAt: string;
+};
+
+export type ReviewQuestion = {
+  questionId: string;
+  number: number;
+  section: string;
+  sectionNumber: number;
+  topic: string;
+  type: "CHOICE" | "TEXT";
+  points: string;
+  originalText: string;
+  translation: string | null;
+  glossary: AttemptGlossaryItem[];
+  figures: AttemptFigure[];
+  options: AttemptChoiceOption[];
+  canonicalAnswer: string;
+  answer: AttemptAnswerValue;
+  answered: boolean;
+  flagged: boolean;
+  durationSeconds: number | null;
+  systemVerdict: SystemVerdictValue;
+  systemPoints: string;
+  effectiveVerdict: SystemVerdictValue;
+  effectivePoints: string;
+  override: ReviewOverride | null;
+  acceptedAnswers: AcceptedAnswerEntry[];
+};
+
+export type ReviewTopicSummary = {
+  topic: string;
+  correctCount: number;
+  totalCount: number;
+};
+
+export type ReviewActorSummary = {
+  accountId: string;
+  label: string | null;
+};
+
+export type ReviewSnapshot = {
+  attemptId: string;
+  learnerId: string;
+  learner: {
+    id: string;
+    nickname: string;
+    grade: number;
+  };
+  paperId: string;
+  paperVersionId: string;
+  attemptNumber: number;
+  mode: AttemptModeValue;
+  status: "SUBMITTED" | "REVIEWED";
+  submittedAt: string;
+  submissionReason: "MANUAL" | "DEADLINE";
+  activeDurationSeconds: number;
+  paper: AttemptPaperSummary;
+  systemPoints: string;
+  effectivePoints: string;
+  maxPoints: string;
+  provisional: boolean;
+  reviewRevision: number;
+  reviewedAt: string | null;
+  reviewedBy: ReviewActorSummary | null;
+  canManageAcceptedAnswers: boolean;
+  topics: ReviewTopicSummary[];
+  questions: ReviewQuestion[];
+  note: null;
+  resultUrl: string;
+};
+
+export type AcceptedAnswerListResponse = {
+  questionId: string;
+  canonicalAnswer: string;
+  acceptedAnswers: AcceptedAnswerEntry[];
+};
+
+export type AcceptedAnswerAddResponse = {
+  status: "CREATED" | "DUPLICATE_CANONICAL" | "DUPLICATE_EXISTING";
+  acceptedAnswer: AcceptedAnswerEntry | null;
+};
+
+export type AcceptedAnswerRemoveResponse = {
+  answerId: string;
+  removedAt: string;
+};
+
 const roundNames: Record<Locale, Record<string, { full: string; short: string }>> = {
   vi: {
     PRELIMINARY: { full: "Vòng Loại", short: "Vòng Loại" },

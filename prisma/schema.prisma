@@ -10,12 +10,16 @@ datasource db {
 }
 
 model Account {
-  id            String                @id @db.Uuid
-  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  displayLabel  String?               @map("display_label")
-  memberships   Membership[]
-  familyActions FamilyActionReceipt[]
-  familyNotices FamilyNotice[]
+  id              String                @id @db.Uuid
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  displayLabel    String?               @map("display_label")
+  memberships     Membership[]
+  familyActions   FamilyActionReceipt[]
+  familyNotices   FamilyNotice[]
+  reviewedAttempts Attempt[]            @relation("ReviewedAttempts")
+  reviewRevisions ReviewRevision[]      @relation("ReviewRevisionActor")
+  gradeOverrides  GradeOverride[]       @relation("GradeOverrideActor")
+  acceptedAnswers AcceptedAnswer[]      @relation("AcceptedAnswerCreator")
 
   @@map("accounts")
   @@schema("imo_private")
@@ -34,6 +38,7 @@ model Family {
   actions         FamilyActionReceipt[]
   transfers       AdminTransfer[]
   notices         FamilyNotice[]
+  acceptedAnswers AcceptedAnswer[]
 
   @@index([purgeAt])
   @@map("families")
@@ -260,6 +265,7 @@ model PaperQuestion {
   currentInAttempts Attempt[]       @relation("CurrentAttemptQuestion")
   attemptAnswers    AttemptAnswer[]
   systemGrades      SystemGrade[]
+  gradeOverrides    GradeOverride[]
 
   @@id([paperVersionId, position])
   @@unique([paperVersionId, questionVersionId])
@@ -269,19 +275,20 @@ model PaperQuestion {
 }
 
 model QuestionVersion {
-  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  paperId     String          @map("paper_id") @db.Uuid
-  sourceId    String          @map("source_id")
-  fingerprint String          @db.Char(64)
-  type        QuestionType
-  points      Decimal         @db.Decimal(12, 2)
-  topic       String
-  content     Json
-  answer      String
-  solution    Json?
-  paper       Paper           @relation(fields: [paperId], references: [id], onDelete: Restrict)
-  placements  PaperQuestion[]
-  media       QuestionMedia[]
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paperId         String           @map("paper_id") @db.Uuid
+  sourceId        String           @map("source_id")
+  fingerprint     String           @db.Char(64)
+  type            QuestionType
+  points          Decimal          @db.Decimal(12, 2)
+  topic           String
+  content         Json
+  answer          String
+  solution        Json?
+  paper           Paper            @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  placements      PaperQuestion[]
+  media           QuestionMedia[]
+  acceptedAnswers AcceptedAnswer[]
 
   @@unique([paperId, sourceId, fingerprint])
   @@map("question_versions")
@@ -360,13 +367,19 @@ model Attempt {
   systemPoints          Decimal?          @map("system_points") @db.Decimal(12, 2)
   effectivePoints       Decimal?          @map("effective_points") @db.Decimal(12, 2)
   maxPoints             Decimal?          @map("max_points") @db.Decimal(12, 2)
+  reviewRevision        Int               @default(0) @map("review_revision")
+  reviewedAt            DateTime?         @map("reviewed_at") @db.Timestamptz(6)
+  reviewedByAccountId   String?           @map("reviewed_by_account_id") @db.Uuid
   family                Family            @relation(fields: [familyId], references: [id], onDelete: Restrict)
   learner               Learner           @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
   paper                 Paper             @relation(fields: [paperId], references: [id], onDelete: Restrict)
   paperVersion          PaperVersion      @relation(fields: [paperId, paperVersionId], references: [paperId, id], onDelete: Restrict)
   currentQuestion       PaperQuestion?    @relation("CurrentAttemptQuestion", fields: [paperVersionId, currentQuestionId], references: [paperVersionId, questionVersionId], onDelete: Restrict, onUpdate: Restrict)
+  reviewedBy            Account?          @relation("ReviewedAttempts", fields: [reviewedByAccountId], references: [id], onDelete: Restrict)
   answers               AttemptAnswer[]
   systemGrades          SystemGrade[]
+  reviewRevisions       ReviewRevision[]
+  gradeOverrides        GradeOverride[]
 
   @@unique([id, familyId, paperVersionId])
   @@unique([learnerId, paperId, attemptNumber])
@@ -375,6 +388,7 @@ model Attempt {
   @@index([learnerId, startedAt])
   @@index([paperId, paperVersionId])
   @@index([paperVersionId, currentQuestionId])
+  @@index([reviewedByAccountId])
   @@map("attempts")
   @@schema("imo_private")
 }
@@ -451,5 +465,80 @@ enum SystemVerdict {
   INVALID
 
   @@map("system_verdict")
+  @@schema("imo_private")
+}
+
+enum OverrideVerdict {
+  CORRECT
+  INCORRECT
+
+  @@map("override_verdict")
+  @@schema("imo_private")
+}
+
+model ReviewRevision {
+  attemptId       String   @map("attempt_id") @db.Uuid
+  revision        Int
+  familyId        String   @map("family_id") @db.Uuid
+  paperVersionId  String   @map("paper_version_id") @db.Uuid
+  actorAccountId  String   @map("actor_account_id") @db.Uuid
+  effectivePoints Decimal  @map("effective_points") @db.Decimal(12, 2)
+  overrideCount   Int      @map("override_count")
+  overrides       Json
+  committedAt     DateTime @default(now()) @map("committed_at") @db.Timestamptz(6)
+  attempt         Attempt  @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
+  actor           Account  @relation("ReviewRevisionActor", fields: [actorAccountId], references: [id], onDelete: Restrict)
+
+  @@id([attemptId, revision])
+  @@index([familyId])
+  @@index([attemptId, familyId, paperVersionId])
+  @@index([actorAccountId])
+  @@map("review_revisions")
+  @@schema("imo_private")
+}
+
+model GradeOverride {
+  attemptId         String          @map("attempt_id") @db.Uuid
+  familyId          String          @map("family_id") @db.Uuid
+  paperVersionId    String          @map("paper_version_id") @db.Uuid
+  questionVersionId String          @map("question_version_id") @db.Uuid
+  reviewRevision    Int             @map("review_revision")
+  verdict           OverrideVerdict
+  points            Decimal         @db.Decimal(12, 2)
+  maxPoints         Decimal         @map("max_points") @db.Decimal(12, 2)
+  reason            String?
+  actorAccountId    String          @map("actor_account_id") @db.Uuid
+  updatedAt         DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
+  attempt           Attempt         @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
+  paperQuestion     PaperQuestion   @relation(fields: [paperVersionId, questionVersionId], references: [paperVersionId, questionVersionId], onDelete: Restrict)
+  actor             Account         @relation("GradeOverrideActor", fields: [actorAccountId], references: [id], onDelete: Restrict)
+
+  @@id([attemptId, questionVersionId])
+  @@index([familyId])
+  @@index([attemptId, familyId, paperVersionId])
+  @@index([paperVersionId, questionVersionId])
+  @@index([actorAccountId])
+  @@map("grade_overrides")
+  @@schema("imo_private")
+}
+
+model AcceptedAnswer {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId           String          @map("family_id") @db.Uuid
+  questionVersionId  String          @map("question_version_id") @db.Uuid
+  rawText            String          @map("raw_text")
+  normalizedText     String          @map("normalized_text")
+  createdByAccountId String          @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  removedAt          DateTime?       @map("removed_at") @db.Timestamptz(6)
+  family             Family          @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  questionVersion    QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  createdBy          Account         @relation("AcceptedAnswerCreator", fields: [createdByAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([familyId, questionVersionId, normalizedText], map: "accepted_answers_active_unique_key", where: { removedAt: null })
+  @@index([familyId, questionVersionId])
+  @@index([questionVersionId])
+  @@index([createdByAccountId])
+  @@map("accepted_answers")
   @@schema("imo_private")
 }

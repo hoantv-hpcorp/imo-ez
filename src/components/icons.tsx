@@ -26,6 +26,8 @@ const paths = {
   sound: <><path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16.5 8.5a5 5 0 0 1 0 7" /><path d="M19 6a8.5 8.5 0 0 1 0 12" /></>,
   target: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></>,
   check: <path d="m5 13 4.5 4.5L19 7" />,
+  down: <path d="m6 9 6 6 6-6" />,
+  sparkle: <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z" />,
 };
 
 export type IconName = keyof typeof paths;

@@ -186,6 +186,36 @@ export async function finalizeAttemptInTransaction(
   });
   const answerByQuestion = new Map(savedAnswers.map((row) => [row.questionVersionId, row]));
 
+  let acceptedAnswersByQuestion = options.acceptedAnswersByQuestion;
+  if (!acceptedAnswersByQuestion) {
+    const textQuestionIds = placements
+      .filter((placement) => placement.questionVersion.type === "TEXT")
+      .map((placement) => placement.questionVersionId);
+    if (textQuestionIds.length > 0) {
+      const acceptedRows = await tx.acceptedAnswer.findMany({
+        where: {
+          familyId: attempt.familyId,
+          questionVersionId: { in: textQuestionIds },
+          removedAt: null,
+        },
+        select: {
+          questionVersionId: true,
+          normalizedText: true,
+        },
+      });
+      const map = new Map<string, Set<string>>();
+      for (const row of acceptedRows) {
+        let bucket = map.get(row.questionVersionId);
+        if (!bucket) {
+          bucket = new Set();
+          map.set(row.questionVersionId, bucket);
+        }
+        bucket.add(row.normalizedText);
+      }
+      acceptedAnswersByQuestion = map;
+    }
+  }
+
   let systemPointsCents = 0n;
   let maxPointsCents = 0n;
   const gradeRows: Prisma.SystemGradeCreateManyInput[] = [];
@@ -205,7 +235,7 @@ export async function finalizeAttemptInTransaction(
         validOptionIds,
       },
       answerByQuestion.get(qv.id),
-      options.acceptedAnswersByQuestion?.get(qv.id),
+      acceptedAnswersByQuestion?.get(qv.id),
     );
 
     systemPointsCents += result.pointsCents;
@@ -335,6 +365,13 @@ export function getAttemptResult(
             maxPoints: true,
           },
         },
+        gradeOverrides: {
+          select: {
+            questionVersionId: true,
+            verdict: true,
+            points: true,
+          },
+        },
       },
     });
     if (!attempt) throw new ApiProblem(404, "NOT_FOUND");
@@ -346,6 +383,7 @@ export function getAttemptResult(
 
     const receipt = toSubmissionReceipt(attempt);
     const gradeByQuestion = new Map(attempt.systemGrades.map((row) => [row.questionVersionId, row]));
+    const overrideByQuestion = new Map(attempt.gradeOverrides.map((row) => [row.questionVersionId, row]));
 
     const declaredSections = Array.isArray(attempt.paperVersion.sections)
       ? attempt.paperVersion.sections.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
@@ -365,14 +403,16 @@ export function getAttemptResult(
     for (const placement of attempt.paperVersion.questions) {
       const systemGrade = gradeByQuestion.get(placement.questionVersionId);
       const systemVerdict: SystemVerdict = systemGrade?.verdict ?? "BLANK";
+      const override = overrideByQuestion.get(placement.questionVersionId);
 
       // Completion counts always reflect the submitted responses (FR-16 / AC-73).
       if (systemVerdict === "BLANK") {
         blankNumbers.push(placement.position);
       }
 
-      // Before parent review overrides (P5), the effective outcome is the stored system outcome.
-      const outcome = mapVerdictToChildOutcome(systemVerdict);
+      const outcome: ChildQuestionOutcome = override
+        ? (override.verdict === "CORRECT" ? "CORRECT" : "REVISIT")
+        : mapVerdictToChildOutcome(systemVerdict);
       if (outcome === "CORRECT") correctCount += 1;
       else if (outcome === "REVISIT") revisitCount += 1;
 

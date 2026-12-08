@@ -99,7 +99,7 @@ function AccountDataCard() {
   );
 }
 
-function WorkspaceShell({ mode, learner, active, children }: {
+export function WorkspaceShell({ mode, learner, active, children }: {
   mode: "child" | "parent";
   learner: Learner;
   active: ChildSection | ParentSection;

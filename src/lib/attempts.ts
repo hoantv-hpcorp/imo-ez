@@ -55,7 +55,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseSupport(raw: unknown): StoredSupport {
+export function parseSupport(raw: unknown): StoredSupport {
   if (!isRecord(raw)) return null;
   if (raw.type === "translation" && typeof raw.text === "string" && raw.text.trim()) {
     return { type: "translation", text: raw.text };
