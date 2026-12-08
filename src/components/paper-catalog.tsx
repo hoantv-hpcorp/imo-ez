@@ -60,7 +60,7 @@ export function PaperCatalog({
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("");
   const [year, setYear] = useState("");
-  const [completion, setCompletion] = useState<CompletionFilter>("UNSUBMITTED");
+  const [completion, setCompletion] = useState<CompletionFilter>("ALL");
 
   const [selectedCard, setSelectedCard] = useState<CatalogPaperCard | null>(null);
   const [selectedMode, setSelectedMode] = useState<AttemptModeValue>("PRACTICE");

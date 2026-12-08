@@ -78,7 +78,8 @@ export function AttemptShell({ mock, initialIssue }: { mock: boolean; initialIss
       }} />}
 
       <main className="attempt-body">
-        <article className="question-card card" aria-labelledby="question">
+        <div className="question-column">
+          <article className="question-card card" aria-labelledby="question">
           <div className="question-header">
             <h2 id="question" tabIndex={-1} ref={questionHeading}>{m.question} {index + 1}</h2>
             <span className="pill tint-paper">{question.options ? m.choice : m.shortText} · 4 {m.points}</span>
@@ -92,7 +93,9 @@ export function AttemptShell({ mock, initialIssue }: { mock: boolean; initialIss
           </div>
 
           <p className="question-text" id="question-text" lang="en">{question.figure ? <>Look at the picture below. <mark>How many triangles</mark> are there <mark>in total</mark>?</> : question.prompt}</p>
-          <div className="translation-panel" id="question-translation" hidden={!translationOpen}><strong>{m.translation}:</strong> <span lang="vi">{question.translation}</span></div>
+          <div className="translation-panel" id="question-translation" hidden={!translationOpen}>
+            <p><span className="vi-label">{m.translation}:</span> <span lang="vi">{question.translation}</span></p>
+          </div>
           {question.figure && (issue === "missing-figure"
             ? <RecoveryNotice title={m.missingFigure} retry={{ label: m.retryFigure, run: resolveNotice }} />
             : <figure className="question-figure">
@@ -120,7 +123,13 @@ export function AttemptShell({ mock, initialIssue }: { mock: boolean; initialIss
               onClick={() => setHint(!hintOpen)}><Icon name="bulb" />{hintOpen ? m.hideHint : m.hint}</button>
             <p id="sample-hint" hidden={!hintOpen} lang="vi">Con hãy tìm các tam giác nhỏ nhất trước, rồi tìm các tam giác ghép từ nhiều phần nhỏ.</p>
           </div>}
-        </article>
+          </article>
+
+          <div className="question-nav">
+            <button type="button" className="button button-line" disabled={index === 0} onClick={() => goToQuestion(index - 1)}><Icon name="left" />{m.previous}</button>
+            <button type="button" className="button button-primary" disabled={index === total - 1} onClick={() => goToQuestion(index + 1)}>{m.next}<Icon name="right" /></button>
+          </div>
+        </div>
 
         <nav className="question-jump card" aria-label={m.questions}>
           <div className="question-jump-heading"><h2>{m.questions}</h2><span>{answeredCount} / {total} {m.answered.toLocaleLowerCase(locale)}</span></div>
@@ -146,10 +155,8 @@ export function AttemptShell({ mock, initialIssue }: { mock: boolean; initialIss
       </main>
 
       <footer className="attempt-footer"><div>
-        <button type="button" className="button button-line" disabled={index === 0} onClick={() => goToQuestion(index - 1)}><Icon name="left" />{m.previous}</button>
         <p>{m.encouragement}</p>
-        <button type="button" className="button" onClick={() => reviewDialog.current?.showModal()}>{m.reviewAnswers}</button>
-        <button type="button" className="button button-primary" disabled={index === total - 1} onClick={() => goToQuestion(index + 1)}>{m.next}<Icon name="right" /></button>
+        <button type="button" className="button button-sun" onClick={() => reviewDialog.current?.showModal()}>{m.reviewAnswers}</button>
       </div></footer>
 
       <dialog ref={breakDialog} className="modal" aria-labelledby="break-title">
