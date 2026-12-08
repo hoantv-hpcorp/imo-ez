@@ -4,8 +4,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { authMessages } from "@/lib/auth-messages";
 import type { Locale } from "@/lib/messages";
+import { paperMessages } from "@/lib/paper-messages";
+import { formatPaperTitle, type LearnerCatalog } from "@/lib/paper-types";
 import { Brand, LanguageSwitch } from "./branding";
 import { Icon, type IconName } from "./icons";
+import { PaperCatalog } from "./paper-catalog";
 import { usePreview, type Learner } from "./preview-context";
 import { RecoveryNotice } from "./ui-states";
 import { SignOutButton, useSignOut } from "./family-setup";
@@ -30,8 +33,11 @@ export type ChildSection = keyof typeof childSections;
 export type ParentSection = "overview" | "pending" | "history" | "settings";
 
 export function SectionUnavailable({ attempt = false }: { attempt?: boolean }) {
-  const { m } = usePreview();
-  return <main className="status-page"><RecoveryNotice title={attempt ? m.attemptUnavailable : m.learnerUnavailable}
+  const { locale, m, live } = usePreview();
+  const title = attempt
+    ? (live ? paperMessages[locale].attemptNotFound : m.attemptUnavailable)
+    : m.learnerUnavailable;
+  return <main className="status-page"><RecoveryNotice title={title}
     link={{ label: m.backToFamily, href: "/family" }} /></main>;
 }
 
@@ -150,12 +156,24 @@ function WorkspaceShell({ mode, learner, active, children }: {
   );
 }
 
-export function ChildPage({ learnerId, section }: { learnerId: string; section: ChildSection }) {
-  const { m, learners, live } = usePreview();
+export function ChildPage({
+  learnerId,
+  section,
+  initialCatalog,
+}: {
+  learnerId: string;
+  section: ChildSection;
+  initialCatalog?: LearnerCatalog;
+}) {
+  const { locale, m, learners, live } = usePreview();
+  const pm = paperMessages[locale];
   const learner = learners.find((profile) => profile.id === learnerId);
   if (!learner) return <SectionUnavailable />;
   const paperSection = section === "home" || section === "papers";
   const showPaper = paperSection && learner.id === "na";
+  const openPaper = initialCatalog?.groups
+    .flatMap((group) => group.papers)
+    .find((card) => card.openAttempt !== null);
 
   return (
     <WorkspaceShell mode="child" learner={learner} active={section}>
@@ -163,7 +181,51 @@ export function ChildPage({ learnerId, section }: { learnerId: string; section: 
         <span className="pill tint-leaf">{m.grade} {learner.grade}</span>
         <h1>{section === "home" ? `${m.greeting}, ${learner.name}!` : m[childSections[section][0]]}</h1>
       </div>
-      {!live && (showPaper ? <section className="paper-preview card" aria-labelledby="sample-paper-title">
+      {live ? (
+        section === "papers" ? (
+          <PaperCatalog
+            key={learner.id}
+            learnerId={learner.id}
+            learnerGrade={learner.grade}
+            initialCatalog={initialCatalog}
+          />
+        ) : section === "home" ? (
+          openPaper && openPaper.openAttempt ? (
+            <section className="paper-preview card" aria-labelledby="resume-paper-title">
+              <span className="paper-icon tint-sky"><Icon name="book" /></span>
+              <div className="home-paper-copy">
+                <span className="pill tint-sky">
+                  {pm.inProgressStatus(openPaper.openAttempt.answeredCount, openPaper.questionCount)}
+                </span>
+                <h2 id="resume-paper-title">{formatPaperTitle(openPaper, locale)}</h2>
+              </div>
+              <div className="paper-actions">
+                <Link className="button button-primary" href={`/attempts/${openPaper.openAttempt.attemptId}`}>
+                  {pm.resumeAction}<Icon name="right" />
+                </Link>
+                <Link className="button button-line" href={`/learn/${learner.id}/papers`}>
+                  {pm.openPapersAction}
+                </Link>
+              </div>
+            </section>
+          ) : (
+            <section className="paper-preview card" aria-labelledby="home-papers-title">
+              <span className="paper-icon tint-leaf"><Icon name="book" /></span>
+              <div className="home-paper-copy">
+                <h2 id="home-papers-title">{pm.homePapersTitle}</h2>
+                <p className="muted-copy">{pm.homePapersBody(initialCatalog?.totalPapers ?? 0, learner.grade)}</p>
+              </div>
+              <div className="paper-actions">
+                <Link className="button button-primary" href={`/learn/${learner.id}/papers`}>
+                  {pm.openPapersAction}<Icon name="right" />
+                </Link>
+              </div>
+            </section>
+          )
+        ) : (
+          <div className="card empty-card"><p>{m.noPreviewData}</p></div>
+        )
+      ) : (showPaper ? <section className="paper-preview card" aria-labelledby="sample-paper-title">
         <span className="paper-icon tint-sky"><Icon name="book" /></span>
         <div><span className="pill tint-sky">{m.samplePaper}</span>
           <h2 id="sample-paper-title">TIMO {m.grade} 2 · {m.qualifier} · {m.paperNumber}</h2>

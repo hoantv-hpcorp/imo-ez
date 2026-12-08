@@ -4,12 +4,6 @@
 
 Use Node.js 24 and npm. If the NVM for Windows shim cannot find Node, run the following in PowerShell from the workspace root. Adjust the version directory to match the installed Node.js version if necessary.
 
-```powershell
-$env:Path = "C:\Users\hoant\AppData\Local\Author Software\nvm\installs\v24.22.2;$env:Path"
-node -v
-npm -v
-```
-
 From the workspace root, enter `app/` to install from the lockfile, run the checks and build the application.
 
 ```powershell
@@ -60,6 +54,7 @@ Copy-Item .env.example .env.local
 | `SHADOW_DATABASE_URL` | Optional loopback `imo_prisma_shadow` connection for `prisma migrate dev`. Leave it unset for hosted development. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Public Supabase project URL for Auth. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public Supabase publishable key for Auth. |
+| `SUPABASE_STORAGE_SECRET_KEY` | Server-only Supabase secret key for authorized `/api/media/[id]` reads from private `exam-media` Storage. |
 
 Use the values for the relevant environment and keep filled-in `.env.local` files out of version control. Follow the environment guide to set up Supabase, run migrations and verify database and Storage access. On Vercel, `npm run build` applies migrations when the deployment environment sets `DIRECT_DATABASE_URL`. [Environment setup](../docs/environments.md) · [Migrations during Vercel builds](../docs/environments.md#apply-migrations-during-vercel-builds)
 

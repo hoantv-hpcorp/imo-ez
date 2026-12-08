@@ -81,6 +81,30 @@ async function verify() {
     `);
     assert.deepEqual(access, { rls_active: true, can_write: false, can_create: false });
 
+    const { rows: [{ attempts_installed: attemptsInstalled }] } = await migrator.query(
+      "select to_regclass('imo_private.attempts') is not null as attempts_installed",
+    );
+    if (attemptsInstalled) {
+      const { rows: [attemptAccess] } = await runtime.query(`
+        select row_security_active('imo_private.learner_settings'::regclass) as settings_rls,
+               row_security_active('imo_private.attempts'::regclass) as attempts_rls,
+               row_security_active('imo_private.attempt_answers'::regclass) as answers_rls,
+               has_column_privilege('imo_private.question_versions', 'content', 'SELECT') as can_read_prompt,
+               has_column_privilege('imo_private.question_versions', 'answer', 'SELECT') as can_read_answer,
+               has_column_privilege('imo_private.question_versions', 'solution', 'SELECT') as can_read_solution,
+               has_column_privilege('imo_private.papers', 'locked', 'UPDATE') as can_lock_paper
+      `);
+      assert.deepEqual(attemptAccess, {
+        settings_rls: true,
+        attempts_rls: true,
+        answers_rls: true,
+        can_read_prompt: true,
+        can_read_answer: false,
+        can_read_solution: false,
+        can_lock_paper: false,
+      });
+    }
+
     await migrator.query("begin");
     try {
       await migrator.query(

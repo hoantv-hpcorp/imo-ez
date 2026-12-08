@@ -22,16 +22,18 @@ model Account {
 }
 
 model Family {
-  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  closedAt    DateTime?             @map("closed_at") @db.Timestamptz(6)
-  purgeAt     DateTime?             @map("purge_at") @db.Timestamptz(6)
-  memberships Membership[]
-  learners    Learner[]
-  invitations Invitation[]
-  actions     FamilyActionReceipt[]
-  transfers   AdminTransfer[]
-  notices     FamilyNotice[]
+  id              String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt        DateTime?             @map("closed_at") @db.Timestamptz(6)
+  purgeAt         DateTime?             @map("purge_at") @db.Timestamptz(6)
+  memberships     Membership[]
+  learners        Learner[]
+  learnerSettings LearnerSettings[]
+  attempts        Attempt[]
+  invitations     Invitation[]
+  actions         FamilyActionReceipt[]
+  transfers       AdminTransfer[]
+  notices         FamilyNotice[]
 
   @@index([purgeAt])
   @@map("families")
@@ -67,17 +69,36 @@ enum FamilyRole {
 }
 
 model Learner {
-  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  familyId    String   @map("family_id") @db.Uuid
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId    String           @map("family_id") @db.Uuid
   nickname    String
-  nicknameKey String   @map("nickname_key")
-  grade       Int      @db.SmallInt
-  avatarId    String?  @map("avatar_id")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  family      Family   @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  nicknameKey String           @map("nickname_key")
+  grade       Int              @db.SmallInt
+  avatarId    String?          @map("avatar_id")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  family      Family           @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  settings    LearnerSettings?
+  attempts    Attempt[]
 
+  @@unique([id, familyId])
   @@unique([familyId, nicknameKey])
   @@map("learners")
+  @@schema("imo_private")
+}
+
+model LearnerSettings {
+  learnerId            String   @id @map("learner_id") @db.Uuid
+  familyId             String   @map("family_id") @db.Uuid
+  viEnabled            Boolean  @default(true) @map("vi_enabled")
+  practiceHintsEnabled Boolean  @default(true) @map("practice_hints_enabled")
+  aiLanguage           String   @default("VI") @map("ai_language")
+  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  family               Family   @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  learner              Learner  @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+
+  @@unique([learnerId, familyId])
+  @@index([familyId])
+  @@map("learner_settings")
   @@schema("imo_private")
 }
 
@@ -196,6 +217,7 @@ model Paper {
   currentVersion   PaperVersion?     @relation("CurrentPaperVersion", fields: [id, currentVersionId], references: [paperId, id], onDelete: Restrict, onUpdate: Restrict)
   versions         PaperVersion[]    @relation("PaperVersions")
   questions        QuestionVersion[]
+  attempts         Attempt[]
 
   @@unique([competitionCode, sourceId])
   @@map("papers")
@@ -219,6 +241,7 @@ model PaperVersion {
   paper           Paper           @relation("PaperVersions", fields: [paperId], references: [id], onDelete: Restrict)
   currentFor      Paper[]         @relation("CurrentPaperVersion")
   questions       PaperQuestion[]
+  attempts        Attempt[]
 
   @@unique([paperId, id])
   @@unique([paperId, fingerprint])
@@ -234,6 +257,8 @@ model PaperQuestion {
   section           String
   paperVersion      PaperVersion    @relation(fields: [paperVersionId], references: [id], onDelete: Restrict)
   questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  currentInAttempts Attempt[]       @relation("CurrentAttemptQuestion")
+  attemptAnswers    AttemptAnswer[]
 
   @@id([paperVersionId, position])
   @@unique([paperVersionId, questionVersionId])
@@ -309,5 +334,90 @@ enum QuestionType {
   TEXT
 
   @@map("question_type")
+  @@schema("imo_private")
+}
+
+model Attempt {
+  id                    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId              String            @map("family_id") @db.Uuid
+  learnerId             String            @map("learner_id") @db.Uuid
+  paperId               String            @map("paper_id") @db.Uuid
+  paperVersionId        String            @map("paper_version_id") @db.Uuid
+  attemptNumber         Int               @map("attempt_number")
+  mode                  AttemptMode
+  status                AttemptStatus     @default(IN_PROGRESS)
+  revision              Int               @default(1)
+  showElapsed           Boolean           @default(false) @map("show_elapsed")
+  viEnabled             Boolean           @default(true) @map("vi_enabled")
+  practiceHintsEnabled  Boolean           @default(true) @map("practice_hints_enabled")
+  currentQuestionId     String?           @map("current_question_id") @db.Uuid
+  startedAt             DateTime          @default(now()) @map("started_at") @db.Timestamptz(6)
+  deadlineAt            DateTime?         @map("deadline_at") @db.Timestamptz(6)
+  activeDurationSeconds Int               @default(0) @map("active_duration_seconds")
+  submittedAt           DateTime?         @map("submitted_at") @db.Timestamptz(6)
+  submissionReason      SubmissionReason? @map("submission_reason")
+  systemPoints          Decimal?          @map("system_points") @db.Decimal(12, 2)
+  effectivePoints       Decimal?          @map("effective_points") @db.Decimal(12, 2)
+  maxPoints             Decimal?          @map("max_points") @db.Decimal(12, 2)
+  family                Family            @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  learner               Learner           @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+  paper                 Paper             @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  paperVersion          PaperVersion      @relation(fields: [paperId, paperVersionId], references: [paperId, id], onDelete: Restrict)
+  currentQuestion       PaperQuestion?    @relation("CurrentAttemptQuestion", fields: [paperVersionId, currentQuestionId], references: [paperVersionId, questionVersionId], onDelete: Restrict, onUpdate: Restrict)
+  answers               AttemptAnswer[]
+
+  @@unique([id, familyId, paperVersionId])
+  @@unique([learnerId, paperId, attemptNumber])
+  @@unique([learnerId, paperId], map: "attempts_one_in_progress_key", where: { status: "IN_PROGRESS" })
+  @@index([familyId])
+  @@index([learnerId, startedAt])
+  @@index([paperId, paperVersionId])
+  @@index([paperVersionId, currentQuestionId])
+  @@map("attempts")
+  @@schema("imo_private")
+}
+
+model AttemptAnswer {
+  attemptId         String        @map("attempt_id") @db.Uuid
+  familyId          String        @map("family_id") @db.Uuid
+  paperVersionId    String        @map("paper_version_id") @db.Uuid
+  questionVersionId String        @map("question_version_id") @db.Uuid
+  optionId          String?       @map("option_id")
+  textAnswer        String?       @map("text_answer")
+  flagged           Boolean       @default(false)
+  updatedAt         DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+  attempt           Attempt       @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
+  paperQuestion     PaperQuestion @relation(fields: [paperVersionId, questionVersionId], references: [paperVersionId, questionVersionId], onDelete: Restrict)
+
+  @@id([attemptId, questionVersionId])
+  @@index([familyId])
+  @@index([attemptId, familyId, paperVersionId])
+  @@index([paperVersionId, questionVersionId])
+  @@map("attempt_answers")
+  @@schema("imo_private")
+}
+
+enum AttemptMode {
+  PRACTICE
+  MOCK
+
+  @@map("attempt_mode")
+  @@schema("imo_private")
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  REVIEWED
+
+  @@map("attempt_status")
+  @@schema("imo_private")
+}
+
+enum SubmissionReason {
+  MANUAL
+  DEADLINE
+
+  @@map("submission_reason")
   @@schema("imo_private")
 }
