@@ -410,7 +410,7 @@
 .attempt-progress span { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--leaf); }
 .attempt-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   align-items: start;
   gap: 28px;
   width: min(100%, 1180px);
