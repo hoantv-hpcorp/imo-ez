@@ -59,9 +59,10 @@ async function verify() {
     await Promise.all(clients.map((client) => client.connect()));
     await verifyRole(migrator, "imo_migrator", true);
     await verifyRole(runtime, "imo_app", true);
-    const { rows: [{ catalog_installed: catalogInstalled, timing_installed: timingInstalled }] } = await migrator.query(
+    const { rows: [{ catalog_installed: catalogInstalled, timing_installed: timingInstalled, retry_installed: retryInstalled }] } = await migrator.query(
       `select to_regclass('imo_private.paper_versions') is not null as catalog_installed,
-              to_regclass('imo_private.question_activities') is not null as timing_installed`,
+              to_regclass('imo_private.question_activities') is not null as timing_installed,
+              to_regclass('imo_private.retry_items') is not null as retry_installed`,
     );
     await verifyRole(importer, "imo_importer", catalogInstalled);
     await verifyRole(worker, "imo_worker", timingInstalled);
@@ -85,6 +86,46 @@ async function verify() {
         can_mutate_grades: false,
         family_access: false,
         can_read_solution: false,
+      });
+    }
+    if (retryInstalled) {
+      const { rows: [workerFollowUp] } = await worker.query(`
+        select has_column_privilege('imo_private.paper_assignments', 'fulfilled_at', 'UPDATE') as can_fulfill_assignment,
+               has_table_privilege('imo_private.paper_assignments', 'INSERT, DELETE') as can_write_assignments,
+               has_table_privilege('imo_private.retry_items', 'SELECT, INSERT') as can_queue_retry,
+               has_column_privilege('imo_private.retry_items', 'butterfly_earned_at', 'UPDATE') as can_award_butterfly,
+               has_table_privilege('imo_private.retry_sources', 'DELETE') as can_remove_sources,
+               has_table_privilege('imo_private.parent_notes', 'SELECT') as can_read_notes
+      `);
+      assert.deepEqual(workerFollowUp, {
+        can_fulfill_assignment: true,
+        can_write_assignments: false,
+        can_queue_retry: true,
+        can_award_butterfly: false,
+        can_remove_sources: false,
+        can_read_notes: false,
+      });
+      const { rows: [retryAccess] } = await runtime.query(`
+        select row_security_active('imo_private.paper_assignments'::regclass)
+                 and row_security_active('imo_private.parent_notes'::regclass)
+                 and row_security_active('imo_private.retry_items'::regclass)
+                 and row_security_active('imo_private.retry_sources'::regclass)
+                 and row_security_active('imo_private.retry_sessions'::regclass)
+                 and row_security_active('imo_private.retry_session_items'::regclass)
+                 and row_security_active('imo_private.retry_responses'::regclass) as retry_rls,
+               has_table_privilege('imo_private.parent_notes', 'UPDATE, DELETE') as can_edit_notes,
+               has_table_privilege('imo_private.retry_responses', 'UPDATE, DELETE') as can_edit_responses,
+               has_table_privilege('imo_private.retry_items', 'DELETE') as can_delete_items,
+               has_column_privilege('imo_private.retry_items', 'learner_id', 'UPDATE') as can_move_items,
+               has_function_privilege('imo_private.retry_session_solution(uuid, uuid)', 'EXECUTE') as can_read_retry_solution
+      `);
+      assert.deepEqual(retryAccess, {
+        retry_rls: true,
+        can_edit_notes: false,
+        can_edit_responses: false,
+        can_delete_items: false,
+        can_move_items: false,
+        can_read_retry_solution: true,
       });
     }
     if (catalogInstalled) {

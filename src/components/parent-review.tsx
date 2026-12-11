@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClientApiError, mutate, readApi, recoverFamilyAccess } from "@/lib/client-api";
 import { paperMessages } from "@/lib/paper-messages";
+import { retryMessages } from "@/lib/retry-messages";
 import {
   formatPaperTitle,
   formatPoints,
@@ -14,6 +15,8 @@ import {
   type AcceptedAnswerRemoveResponse,
   type AttemptChoiceOption,
   type OverrideVerdictValue,
+  type ParentNoteSummary,
+  type RetryAssignmentResponse,
   type ReviewQuestion,
   type ReviewSnapshot,
   type SystemVerdictValue,
@@ -159,6 +162,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
   const router = useRouter();
   const { locale, learners } = usePreview();
   const pm = paperMessages[locale];
+  const rm = retryMessages[locale];
 
   const [snapshot, setSnapshot] = useState<ReviewSnapshot>(initialSnapshot);
   const [draft, setDraft] = useState<DraftMap>(() => draftFromSnapshot(initialSnapshot));
@@ -191,6 +195,14 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
   const [acceptedInputs, setAcceptedInputs] = useState<Record<string, string>>({});
   const [acceptedBusy, setAcceptedBusy] = useState<Record<string, boolean>>({});
   const [acceptedStatus, setAcceptedStatus] = useState<Record<string, { text: string; tone: "ok" | "error" }>>({});
+
+  const [assignBusy, setAssignBusy] = useState<Record<string, boolean>>({});
+  const [assignErrors, setAssignErrors] = useState<Record<string, boolean>>({});
+  const [noteText, setNoteText] = useState(initialSnapshot.note?.text ?? "");
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteStatus, setNoteStatus] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
+  const noteKeyRef = useRef<{ text: string; key: string } | null>(null);
+  const assignKeyRef = useRef<Record<string, string>>({});
 
   const saveKeyRef = useRef<string | null>(null);
   const reasonRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -446,6 +458,68 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
       setSaveError(pm.reviewSaveError);
     }
   }, [pm.reviewSaveError, snapshot.attemptId, staleSnapshot]);
+
+  const handleAssignRetry = useCallback(async (questionId: string) => {
+    setAssignBusy((prev) => ({ ...prev, [questionId]: true }));
+    setAssignErrors((prev) => ({ ...prev, [questionId]: false }));
+    // Reuse the key while retrying the same click so a timed-out request is not repeated.
+    const key = assignKeyRef.current[questionId] ?? `retry-assign-${questionId}-${crypto.randomUUID()}`;
+    assignKeyRef.current[questionId] = key;
+    try {
+      const response = await mutate<RetryAssignmentResponse>(
+        `/api/attempts/${snapshot.attemptId}/questions/${questionId}/retry-assignment`,
+        {},
+        { method: "POST", key },
+      );
+      delete assignKeyRef.current[questionId];
+      setSnapshot((prev) => ({
+        ...prev,
+        questions: prev.questions.map((q) => q.questionId === questionId
+          ? { ...q, retryAssignment: { retryItemId: response.retryItemId, dueAt: response.dueAt } }
+          : q),
+      }));
+    } catch (error) {
+      if (recoverFamilyAccess(error)) return;
+      setAssignErrors((prev) => ({ ...prev, [questionId]: true }));
+    } finally {
+      setAssignBusy((prev) => ({ ...prev, [questionId]: false }));
+    }
+  }, [snapshot.attemptId]);
+
+  const handlePublishNote = useCallback(async () => {
+    const text = noteText.trim();
+    if (!text) {
+      setNoteStatus({ text: rm.noteRequired, tone: "error" });
+      return;
+    }
+    if ([...text].length > 240) {
+      setNoteStatus({ text: rm.noteTooLong, tone: "error" });
+      return;
+    }
+    setNoteBusy(true);
+    setNoteStatus(null);
+    const key = noteKeyRef.current?.text === text
+      ? noteKeyRef.current.key
+      : `note-${snapshot.attemptId}-${crypto.randomUUID()}`;
+    noteKeyRef.current = { text, key };
+    try {
+      const note = await mutate<ParentNoteSummary>(
+        `/api/attempts/${snapshot.attemptId}/review/notes`,
+        { text },
+        { method: "POST", key },
+      );
+      noteKeyRef.current = null;
+      setNoteText(note.text);
+      setSnapshot((prev) => ({ ...prev, note }));
+      setNoteStatus({ text: rm.noteSaved, tone: "ok" });
+    } catch (error) {
+      if (recoverFamilyAccess(error)) return;
+      const tooLong = error instanceof ClientApiError && error.fields?.text === "NOTE_TOO_LONG";
+      setNoteStatus({ text: tooLong ? rm.noteTooLong : rm.noteFailed, tone: "error" });
+    } finally {
+      setNoteBusy(false);
+    }
+  }, [noteText, rm, snapshot.attemptId]);
 
   const handleAddAcceptedAnswer = useCallback(async (questionId: string, rawText: string) => {
     const trimmed = rawText.trim();
@@ -846,6 +920,25 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
                         </span>
                       </div>
 
+                      <div className="review-retry-assign">
+                        <button
+                          type="button"
+                          className="button button-ghost button-sm"
+                          disabled={Boolean(assignBusy[q.questionId])}
+                          onClick={() => handleAssignRetry(q.questionId)}
+                        >
+                          {rm.reviewAssignAction}
+                        </button>
+                        <span
+                          className={assignErrors[q.questionId] ? "field-error" : "review-retry-status"}
+                          role="status"
+                        >
+                          {assignErrors[q.questionId]
+                            ? rm.reviewAssignFailed
+                            : (q.retryAssignment ? rm.reviewAssigned : "")}
+                        </span>
+                      </div>
+
                       {q.systemVerdict === "BLANK" && override?.verdict === "CORRECT" && (
                         <div className="review-reason-field">
                           <label htmlFor={`reason-${q.questionId}`}>
@@ -957,7 +1050,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
           )}
         </section>
 
-        <aside className="review-summary">
+        <aside className="review-aside">
           <div className="card review-score-card">
             <div className="review-score-label" id="review-score-label">{scoreLabel}</div>
             <div className="review-big-score">
@@ -993,6 +1086,38 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
                 );
               })}
             </div>
+          </div>
+
+          <div className="card review-note-card">
+            <div className="review-note-head">
+              <h2 id="review-note-title">{rm.noteHeading}</h2>
+              <span className="new-tag">{rm.noteNewTag}</span>
+            </div>
+            <textarea
+              className="input review-note-input"
+              aria-labelledby="review-note-title"
+              maxLength={240}
+              value={noteText}
+              disabled={noteBusy}
+              onChange={(event) => {
+                setNoteText(event.target.value);
+                setNoteStatus(null);
+              }}
+            />
+            <div className="review-note-actions">
+              <button
+                type="button"
+                className="button button-line button-sm"
+                disabled={noteBusy}
+                onClick={handlePublishNote}
+              >
+                {rm.notePublishAction}
+              </button>
+              <span className="review-note-count" aria-hidden="true">{rm.noteCount([...noteText.trim()].length)}</span>
+            </div>
+            <p className={noteStatus?.tone === "error" ? "field-error" : "review-note-status"} role="status">
+              {noteStatus?.text ?? ""}
+            </p>
           </div>
 
           <button

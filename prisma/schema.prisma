@@ -10,35 +10,41 @@ datasource db {
 }
 
 model Account {
-  id              String                @id @db.Uuid
-  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  displayLabel    String?               @map("display_label")
-  memberships     Membership[]
-  familyActions   FamilyActionReceipt[]
-  familyNotices   FamilyNotice[]
-  reviewedAttempts Attempt[]            @relation("ReviewedAttempts")
-  reviewRevisions ReviewRevision[]      @relation("ReviewRevisionActor")
-  gradeOverrides  GradeOverride[]       @relation("GradeOverrideActor")
-  acceptedAnswers AcceptedAnswer[]      @relation("AcceptedAnswerCreator")
+  id               String                @id @db.Uuid
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  displayLabel     String?               @map("display_label")
+  memberships      Membership[]
+  familyActions    FamilyActionReceipt[]
+  familyNotices    FamilyNotice[]
+  reviewedAttempts Attempt[]             @relation("ReviewedAttempts")
+  reviewRevisions  ReviewRevision[]      @relation("ReviewRevisionActor")
+  gradeOverrides   GradeOverride[]       @relation("GradeOverrideActor")
+  acceptedAnswers  AcceptedAnswer[]      @relation("AcceptedAnswerCreator")
+  paperAssignments PaperAssignment[]     @relation("PaperAssignmentActor")
+  parentNotes      ParentNote[]          @relation("ParentNoteAuthor")
 
   @@map("accounts")
   @@schema("imo_private")
 }
 
 model Family {
-  id              String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  closedAt        DateTime?             @map("closed_at") @db.Timestamptz(6)
-  purgeAt         DateTime?             @map("purge_at") @db.Timestamptz(6)
-  memberships     Membership[]
-  learners        Learner[]
-  learnerSettings LearnerSettings[]
-  attempts        Attempt[]
-  invitations     Invitation[]
-  actions         FamilyActionReceipt[]
-  transfers       AdminTransfer[]
-  notices         FamilyNotice[]
-  acceptedAnswers AcceptedAnswer[]
+  id               String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt         DateTime?             @map("closed_at") @db.Timestamptz(6)
+  purgeAt          DateTime?             @map("purge_at") @db.Timestamptz(6)
+  memberships      Membership[]
+  learners         Learner[]
+  learnerSettings  LearnerSettings[]
+  attempts         Attempt[]
+  invitations      Invitation[]
+  actions          FamilyActionReceipt[]
+  transfers        AdminTransfer[]
+  notices          FamilyNotice[]
+  acceptedAnswers  AcceptedAnswer[]
+  paperAssignments PaperAssignment[]
+  parentNotes      ParentNote[]
+  retryItems       RetryItem[]
+  retrySessions    RetrySession[]
 
   @@index([purgeAt])
   @@map("families")
@@ -74,16 +80,20 @@ enum FamilyRole {
 }
 
 model Learner {
-  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  familyId    String           @map("family_id") @db.Uuid
-  nickname    String
-  nicknameKey String           @map("nickname_key")
-  grade       Int              @db.SmallInt
-  avatarId    String?          @map("avatar_id")
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  family      Family           @relation(fields: [familyId], references: [id], onDelete: Restrict)
-  settings    LearnerSettings?
-  attempts    Attempt[]
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId         String            @map("family_id") @db.Uuid
+  nickname         String
+  nicknameKey      String            @map("nickname_key")
+  grade            Int               @db.SmallInt
+  avatarId         String?           @map("avatar_id")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  family           Family            @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  settings         LearnerSettings?
+  attempts         Attempt[]
+  paperAssignments PaperAssignment[]
+  parentNotes      ParentNote[]
+  retryItems       RetryItem[]
+  retrySessions    RetrySession[]
 
   @@unique([id, familyId])
   @@unique([familyId, nicknameKey])
@@ -223,6 +233,7 @@ model Paper {
   versions         PaperVersion[]    @relation("PaperVersions")
   questions        QuestionVersion[]
   attempts         Attempt[]
+  assignments      PaperAssignment[]
 
   @@unique([competitionCode, sourceId])
   @@map("papers")
@@ -256,17 +267,17 @@ model PaperVersion {
 }
 
 model PaperQuestion {
-  paperVersionId    String          @map("paper_version_id") @db.Uuid
-  questionVersionId String          @map("question_version_id") @db.Uuid
-  position          Int
-  section           String
-  paperVersion      PaperVersion    @relation(fields: [paperVersionId], references: [id], onDelete: Restrict)
-  questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
-  currentInAttempts Attempt[]          @relation("CurrentAttemptQuestion")
-  activeInAttempts  Attempt[]          @relation("ActiveAttemptQuestion")
-  attemptAnswers    AttemptAnswer[]
-  systemGrades      SystemGrade[]
-  gradeOverrides    GradeOverride[]
+  paperVersionId     String             @map("paper_version_id") @db.Uuid
+  questionVersionId  String             @map("question_version_id") @db.Uuid
+  position           Int
+  section            String
+  paperVersion       PaperVersion       @relation(fields: [paperVersionId], references: [id], onDelete: Restrict)
+  questionVersion    QuestionVersion    @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  currentInAttempts  Attempt[]          @relation("CurrentAttemptQuestion")
+  activeInAttempts   Attempt[]          @relation("ActiveAttemptQuestion")
+  attemptAnswers     AttemptAnswer[]
+  systemGrades       SystemGrade[]
+  gradeOverrides     GradeOverride[]
   questionActivities QuestionActivity[]
 
   @@id([paperVersionId, position])
@@ -291,6 +302,7 @@ model QuestionVersion {
   placements      PaperQuestion[]
   media           QuestionMedia[]
   acceptedAnswers AcceptedAnswer[]
+  retryItems      RetryItem[]
 
   @@unique([paperId, sourceId, fingerprint])
   @@map("question_versions")
@@ -348,19 +360,19 @@ enum QuestionType {
 }
 
 model Attempt {
-  id                    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  familyId              String            @map("family_id") @db.Uuid
-  learnerId             String            @map("learner_id") @db.Uuid
-  paperId               String            @map("paper_id") @db.Uuid
-  paperVersionId        String            @map("paper_version_id") @db.Uuid
-  attemptNumber         Int               @map("attempt_number")
+  id                    String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId              String                   @map("family_id") @db.Uuid
+  learnerId             String                   @map("learner_id") @db.Uuid
+  paperId               String                   @map("paper_id") @db.Uuid
+  paperVersionId        String                   @map("paper_version_id") @db.Uuid
+  attemptNumber         Int                      @map("attempt_number")
   mode                  AttemptMode
-  status                AttemptStatus     @default(IN_PROGRESS)
-  revision              Int               @default(1)
-  showElapsed           Boolean           @default(false) @map("show_elapsed")
-  viEnabled             Boolean           @default(true) @map("vi_enabled")
-  practiceHintsEnabled  Boolean           @default(true) @map("practice_hints_enabled")
-  currentQuestionId     String?           @map("current_question_id") @db.Uuid
+  status                AttemptStatus            @default(IN_PROGRESS)
+  revision              Int                      @default(1)
+  showElapsed           Boolean                  @default(false) @map("show_elapsed")
+  viEnabled             Boolean                  @default(true) @map("vi_enabled")
+  practiceHintsEnabled  Boolean                  @default(true) @map("practice_hints_enabled")
+  currentQuestionId     String?                  @map("current_question_id") @db.Uuid
   startedAt             DateTime                 @default(now()) @map("started_at") @db.Timestamptz(6)
   deadlineAt            DateTime?                @map("deadline_at") @db.Timestamptz(6)
   activeDurationSeconds Int                      @default(0) @map("active_duration_seconds")
@@ -389,6 +401,10 @@ model Attempt {
   gradeOverrides        GradeOverride[]
   questionActivities    QuestionActivity[]
   activitySessions      AttemptActivitySession[]
+  parentNotes           ParentNote[]
+  retrySources          RetrySource[]
+  fulfilledAssignments  PaperAssignment[]        @relation("FulfilledAssignment")
+  retrySessionItems     RetrySessionItem[]
 
   @@unique([id, familyId, paperVersionId])
   @@unique([learnerId, paperId, attemptNumber])
@@ -586,5 +602,192 @@ model AttemptActivitySession {
   @@index([familyId])
   @@index([attemptId, familyId, paperVersionId])
   @@map("attempt_activity_sessions")
+  @@schema("imo_private")
+}
+
+model PaperAssignment {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId            String    @map("family_id") @db.Uuid
+  learnerId           String    @map("learner_id") @db.Uuid
+  paperId             String    @map("paper_id") @db.Uuid
+  assignedByAccountId String    @map("assigned_by_account_id") @db.Uuid
+  assignedAt          DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  fulfilledAt         DateTime? @map("fulfilled_at") @db.Timestamptz(6)
+  fulfilledAttemptId  String?   @map("fulfilled_attempt_id") @db.Uuid
+  family              Family    @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  learner             Learner   @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+  paper               Paper     @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  assignedBy          Account   @relation("PaperAssignmentActor", fields: [assignedByAccountId], references: [id], onDelete: Restrict)
+  fulfilledAttempt    Attempt?  @relation("FulfilledAssignment", fields: [fulfilledAttemptId], references: [id], onDelete: SetNull)
+
+  @@unique([learnerId, paperId], map: "paper_assignments_open_key", where: { fulfilledAt: null })
+  @@index([familyId])
+  @@index([learnerId, familyId])
+  @@index([paperId])
+  @@index([assignedByAccountId])
+  @@index([fulfilledAttemptId])
+  @@map("paper_assignments")
+  @@schema("imo_private")
+}
+
+model ParentNote {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId        String   @map("family_id") @db.Uuid
+  learnerId       String   @map("learner_id") @db.Uuid
+  attemptId       String   @map("attempt_id") @db.Uuid
+  authorAccountId String   @map("author_account_id") @db.Uuid
+  text            String
+  publishedAt     DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
+  family          Family   @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  learner         Learner  @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+  attempt         Attempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  author          Account  @relation("ParentNoteAuthor", fields: [authorAccountId], references: [id], onDelete: Restrict)
+
+  @@index([familyId])
+  @@index([learnerId, familyId])
+  @@index([learnerId, publishedAt])
+  @@index([attemptId, publishedAt])
+  @@index([authorAccountId])
+  @@map("parent_notes")
+  @@schema("imo_private")
+}
+
+model RetryItem {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId          String             @map("family_id") @db.Uuid
+  learnerId         String             @map("learner_id") @db.Uuid
+  questionVersionId String             @map("question_version_id") @db.Uuid
+  status            RetryItemStatus    @default(ACTIVE)
+  cycle             Int                @default(1)
+  manualPriority    Boolean            @default(false) @map("manual_priority")
+  enteredAt         DateTime           @default(now()) @map("entered_at") @db.Timestamptz(6)
+  dueAt             DateTime           @default(now()) @map("due_at") @db.Timestamptz(6)
+  correctStreak     Int                @default(0) @map("correct_streak")
+  streakDay         DateTime?          @map("streak_day") @db.Date
+  coachedDay        DateTime?          @map("coached_day") @db.Date
+  graduatedAt       DateTime?          @map("graduated_at") @db.Timestamptz(6)
+  butterflyEarnedAt DateTime?          @map("butterfly_earned_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @default(now()) @map("updated_at") @db.Timestamptz(6)
+  family            Family             @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  learner           Learner            @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+  questionVersion   QuestionVersion    @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  sources           RetrySource[]
+  sessionItems      RetrySessionItem[]
+  responses         RetryResponse[]
+
+  @@unique([learnerId, questionVersionId])
+  @@unique([id, familyId])
+  @@index([familyId])
+  @@index([learnerId, familyId])
+  @@index([learnerId, status, dueAt])
+  @@index([questionVersionId])
+  @@map("retry_items")
+  @@schema("imo_private")
+}
+
+enum RetryItemStatus {
+  ACTIVE
+  GRADUATED
+  INACTIVE
+
+  @@map("retry_item_status")
+  @@schema("imo_private")
+}
+
+enum RetrySourceKind {
+  AUTOMATIC
+  MANUAL
+
+  @@map("retry_source_kind")
+  @@schema("imo_private")
+}
+
+model RetrySource {
+  retryItemId         String          @map("retry_item_id") @db.Uuid
+  kind                RetrySourceKind
+  attemptId           String          @map("attempt_id") @db.Uuid
+  familyId            String          @map("family_id") @db.Uuid
+  cycle               Int
+  assignedByAccountId String?         @map("assigned_by_account_id") @db.Uuid
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  retryItem           RetryItem       @relation(fields: [retryItemId, familyId], references: [id, familyId], onDelete: Cascade)
+  attempt             Attempt         @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@id([retryItemId, kind, attemptId])
+  @@index([familyId])
+  @@index([retryItemId, familyId])
+  @@index([attemptId])
+  @@map("retry_sources")
+  @@schema("imo_private")
+}
+
+model RetrySession {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId           String             @map("family_id") @db.Uuid
+  learnerId          String             @map("learner_id") @db.Uuid
+  studyDate          DateTime           @map("study_date") @db.Date
+  createdByAccountId String             @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  family             Family             @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  learner            Learner            @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+  items              RetrySessionItem[]
+  responses          RetryResponse[]
+
+  @@unique([id, familyId])
+  @@index([familyId])
+  @@index([learnerId, familyId])
+  @@index([learnerId, createdAt])
+  @@map("retry_sessions")
+  @@schema("imo_private")
+}
+
+model RetrySessionItem {
+  sessionId         String       @map("session_id") @db.Uuid
+  retryItemId       String       @map("retry_item_id") @db.Uuid
+  familyId          String       @map("family_id") @db.Uuid
+  questionVersionId String       @map("question_version_id") @db.Uuid
+  position          Int
+  sourceAttemptId   String       @map("source_attempt_id") @db.Uuid
+  parentAssigned    Boolean      @map("parent_assigned")
+  hintStep          Int          @default(0) @map("hint_step")
+  lastIncorrectAt   DateTime?    @map("last_incorrect_at") @db.Timestamptz(6)
+  revealedAt        DateTime?    @map("revealed_at") @db.Timestamptz(6)
+  completedAt       DateTime?    @map("completed_at") @db.Timestamptz(6)
+  session           RetrySession @relation(fields: [sessionId, familyId], references: [id, familyId], onDelete: Cascade)
+  retryItem         RetryItem    @relation(fields: [retryItemId, familyId], references: [id, familyId], onDelete: Cascade)
+  sourceAttempt     Attempt      @relation(fields: [sourceAttemptId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, retryItemId])
+  @@unique([sessionId, questionVersionId])
+  @@index([familyId])
+  @@index([sessionId, familyId])
+  @@index([retryItemId, familyId])
+  @@index([sourceAttemptId])
+  @@map("retry_session_items")
+  @@schema("imo_private")
+}
+
+model RetryResponse {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId         String        @map("session_id") @db.Uuid
+  retryItemId       String        @map("retry_item_id") @db.Uuid
+  familyId          String        @map("family_id") @db.Uuid
+  questionVersionId String        @map("question_version_id") @db.Uuid
+  optionId          String?       @map("option_id")
+  textAnswer        String?       @map("text_answer")
+  verdict           SystemVerdict
+  coached           Boolean
+  streakAfter       Int           @map("streak_after")
+  graduated         Boolean       @default(false)
+  studyDate         DateTime      @map("study_date") @db.Date
+  answeredAt        DateTime      @default(now()) @map("answered_at") @db.Timestamptz(6)
+  session           RetrySession  @relation(fields: [sessionId, familyId], references: [id, familyId], onDelete: Cascade)
+  retryItem         RetryItem     @relation(fields: [retryItemId, familyId], references: [id, familyId], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([sessionId, familyId])
+  @@index([retryItemId, familyId])
+  @@index([retryItemId, answeredAt])
+  @@map("retry_responses")
   @@schema("imo_private")
 }

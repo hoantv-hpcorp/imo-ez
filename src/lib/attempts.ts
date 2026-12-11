@@ -87,7 +87,7 @@ export function parseOptions(raw: unknown): StoredOption[] {
   return options;
 }
 
-function parseHints(raw: unknown): StoredHint[] {
+export function parseHints(raw: unknown): StoredHint[] {
   if (!Array.isArray(raw)) return [];
   const hints: StoredHint[] = [];
   for (const item of raw) {

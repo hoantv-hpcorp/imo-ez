@@ -2,7 +2,9 @@ import { notFound, redirect } from "next/navigation";
 import { ChildPage, type ChildSection } from "@/components/learning-shell";
 import { ApiProblem } from "@/lib/app-api";
 import { getLearnerCatalog } from "@/lib/catalog";
-import type { LearnerCatalog } from "@/lib/paper-types";
+import type { LearnerCatalog, ParentNoteSummary } from "@/lib/paper-types";
+import { countDueRetryItems } from "@/lib/retry";
+import { getLatestLearnerNote } from "@/lib/review";
 import { getVerifiedAccount } from "@/lib/supabase";
 import { isUiPreviewEnabled } from "@/lib/ui-preview";
 
@@ -16,15 +18,21 @@ export default async function LearnerPage({ params }: {
   if (!active || (section && section.length !== 1)) notFound();
 
   let initialCatalog: LearnerCatalog | undefined;
-  if (!isUiPreviewEnabled() && (active === "papers" || active === "home")) {
+  let latestNote: ParentNoteSummary | null = null;
+  let retryDueCount = 0;
+  if (!isUiPreviewEnabled()) {
     const account = await getVerifiedAccount();
     if (!account) redirect("/login");
     try {
-      initialCatalog = await getLearnerCatalog(
-        account,
-        learnerId,
-        new URLSearchParams({ completion: "ALL" }),
-      );
+      if (active === "papers" || active === "home") {
+        initialCatalog = await getLearnerCatalog(
+          account,
+          learnerId,
+          new URLSearchParams({ completion: "ALL" }),
+        );
+      }
+      if (active === "home") latestNote = await getLatestLearnerNote(account, learnerId);
+      retryDueCount = await countDueRetryItems(account, learnerId);
     } catch (error) {
       if (error instanceof ApiProblem) {
         if (error.code === "FAMILY_REQUIRED") redirect("/family/setup");
@@ -35,5 +43,6 @@ export default async function LearnerPage({ params }: {
     }
   }
 
-  return <ChildPage learnerId={learnerId} section={active} initialCatalog={initialCatalog} />;
+  return <ChildPage learnerId={learnerId} section={active} initialCatalog={initialCatalog} latestNote={latestNote}
+    retryDueCount={retryDueCount} />;
 }

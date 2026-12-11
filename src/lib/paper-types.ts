@@ -261,6 +261,18 @@ export type ReviewQuestion = {
   effectivePoints: string;
   override: ReviewOverride | null;
   acceptedAnswers: AcceptedAnswerEntry[];
+  retryAssignment: ReviewRetryAssignment | null;
+};
+
+export type ReviewRetryAssignment = {
+  retryItemId: string;
+  dueAt: string;
+};
+
+export type ParentNoteSummary = {
+  noteId: string;
+  text: string;
+  publishedAt: string;
 };
 
 export type ReviewTopicSummary = {
@@ -301,9 +313,92 @@ export type ReviewSnapshot = {
   canManageAcceptedAnswers: boolean;
   topics: ReviewTopicSummary[];
   questions: ReviewQuestion[];
-  note: null;
+  note: ParentNoteSummary | null;
   resultUrl: string;
 };
+
+export type PaperAssignmentResponse = {
+  paperId: string;
+  assignedAt: string;
+};
+
+export type RetryAssignmentResponse = {
+  retryItemId: string;
+  questionId: string;
+  dueAt: string;
+  status: RetryItemStatusValue;
+};
+
+export type RetryItemStatusValue = "ACTIVE" | "GRADUATED" | "INACTIVE";
+export type RetryQueueState = "DUE" | "SCHEDULED" | "EMPTY";
+
+export type RetryHint = {
+  step: number;
+  text: string;
+  language: "vi" | "en";
+  audioMediaId: string | null;
+};
+
+export type RetryQuestionOrigin = {
+  attemptId: string;
+  paper: AttemptPaperSummary;
+  number: number;
+  topic: string;
+};
+
+export type RetryQuestionState = {
+  completed: boolean;
+  incorrect: boolean;
+  revealed: boolean;
+  coached: boolean;
+  hint: RetryHint | null;
+};
+
+export type RetryQuestion = {
+  questionId: string;
+  retryItemId: string;
+  position: number;
+  type: "CHOICE" | "TEXT";
+  originalText: string;
+  figures: AttemptFigure[];
+  options: AttemptChoiceOption[];
+  parentAssigned: boolean;
+  origin: RetryQuestionOrigin;
+  state: RetryQuestionState;
+};
+
+export type RetrySessionResponse = {
+  sessionId: string | null;
+  studyDate: string;
+  questions: RetryQuestion[];
+  nextDueAt: string | null;
+  queueState: RetryQueueState;
+};
+
+export type RetryAnswerResponse = {
+  questionId: string;
+  verdict: "CORRECT" | "INCORRECT";
+  hint: RetryHint | null;
+  solutionEligible: boolean;
+  coached: boolean;
+  streakAdvanced: boolean;
+  correctStreak: number;
+  graduated: boolean;
+  butterflyEarned: boolean;
+  completed: boolean;
+  nextDueAt: string | null;
+};
+
+export type RetryAidVideo = {
+  url: string;
+  title: string | null;
+  channel: string | null;
+};
+
+export type AidResult =
+  | { kind: "VIDEO"; video: RetryAidVideo; textAvailable: boolean }
+  | { kind: "WRITTEN"; source: "IMPORTED"; text: string; language: "vi" | "en"; figures: AttemptMediaRef[] }
+  | { kind: "UNAVAILABLE"; code: "NO_SOLUTION" };
 
 export type AcceptedAnswerListResponse = {
   questionId: string;
