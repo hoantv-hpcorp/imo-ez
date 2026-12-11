@@ -401,6 +401,7 @@ model Attempt {
   gradeOverrides        GradeOverride[]
   questionActivities    QuestionActivity[]
   activitySessions      AttemptActivitySession[]
+  activityDays          AttemptActivityDay[]
   parentNotes           ParentNote[]
   retrySources          RetrySource[]
   fulfilledAssignments  PaperAssignment[]        @relation("FulfilledAssignment")
@@ -429,6 +430,7 @@ model AttemptAnswer {
   textAnswer        String?       @map("text_answer")
   flagged           Boolean       @default(false)
   updatedAt         DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+  firstAnsweredAt   DateTime?     @map("first_answered_at") @db.Timestamptz(6)
   attempt           Attempt       @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
   paperQuestion     PaperQuestion @relation(fields: [paperVersionId, questionVersionId], references: [paperVersionId, questionVersionId], onDelete: Restrict)
 
@@ -602,6 +604,22 @@ model AttemptActivitySession {
   @@index([familyId])
   @@index([attemptId, familyId, paperVersionId])
   @@map("attempt_activity_sessions")
+  @@schema("imo_private")
+}
+
+model AttemptActivityDay {
+  attemptId      String   @map("attempt_id") @db.Uuid
+  studyDate      DateTime @map("study_date") @db.Date
+  familyId       String   @map("family_id") @db.Uuid
+  paperVersionId String   @map("paper_version_id") @db.Uuid
+  activeMs       Int      @default(0) @map("active_ms")
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  attempt        Attempt  @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
+
+  @@id([attemptId, studyDate])
+  @@index([familyId])
+  @@index([attemptId, familyId, paperVersionId])
+  @@map("attempt_activity_days")
   @@schema("imo_private")
 }
 
