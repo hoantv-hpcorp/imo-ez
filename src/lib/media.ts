@@ -56,12 +56,39 @@ export async function serveAuthorizedMedia(
 ): Promise<NextResponse> {
   const assetId = resourceId(mediaParam);
   const context = parseMediaContext(request.nextUrl.searchParams);
-  if (context.kind === "retry") {
-    throw new ApiProblem(404, "NOT_FOUND");
-  }
 
   const asset = await withAccountTransaction(account, async (tx) => {
     const member = await requireMembership(tx, account.id);
+    if (context.kind === "retry") {
+      // A retry session serves its questions' prompts and options. Hint recordings follow an
+      // incorrect response in the session, and solution figures follow a solution reveal.
+      const items = await tx.retrySessionItem.findMany({
+        where: { sessionId: context.id, familyId: member.familyId },
+        select: { questionVersionId: true, lastIncorrectAt: true, revealedAt: true },
+      });
+      if (items.length === 0) throw new ApiProblem(404, "NOT_FOUND");
+      const link = await tx.questionMedia.findFirst({
+        where: {
+          assetId,
+          OR: items.map((item) => ({
+            questionVersionId: item.questionVersionId,
+            purpose: {
+              in: [
+                "QUESTION_SNAPSHOT", "FIGURE", "OPTION",
+                ...(item.lastIncorrectAt ? ["HINT_AUDIO"] : []),
+                ...(item.revealedAt ? ["SOLUTION_SNAPSHOT", "SOLUTION_FIGURE"] : []),
+              ],
+            },
+          })),
+        },
+        select: {
+          asset: { select: { sha256: true, storageKey: true, contentType: true, byteSize: true } },
+        },
+      });
+      if (!link) throw new ApiProblem(404, "NOT_FOUND");
+      return link.asset;
+    }
+
     const attempt = await tx.attempt.findFirst({
       where: { id: context.id, familyId: member.familyId },
       select: {

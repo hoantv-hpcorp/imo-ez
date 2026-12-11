@@ -198,6 +198,17 @@ export function getLearnerCatalog(account: VerifiedAccount, learnerParam: string
       },
     });
 
+    const openAssignments = await tx.paperAssignment.findMany({
+      where: {
+        familyId: member.familyId,
+        learnerId: learner.id,
+        paperId: { in: paperIds },
+        fulfilledAt: null,
+      },
+      select: { paperId: true },
+    });
+    const assignedPaperIds = new Set(openAssignments.map((row) => row.paperId));
+
     const attemptsByPaper = new Map<string, typeof attempts>();
     for (const attempt of attempts) {
       const list = attemptsByPaper.get(attempt.paperId);
@@ -275,7 +286,7 @@ export function getLearnerCatalog(account: VerifiedAccount, learnerParam: string
         questionCount: version._count.questions,
         availableModes: [...availableModes],
         locked: paper.locked,
-        assigned: false,
+        assigned: assignedPaperIds.has(paper.id),
         completion,
         submittedCount,
         bestScore: bestCents !== null ? centsToString(bestCents) : null,

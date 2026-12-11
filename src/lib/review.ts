@@ -7,6 +7,7 @@ import { withAccountTransaction } from "./database";
 import { requireMembership, uidPattern } from "./family";
 import { auditFamilyEvent, familyCommand, resourceId } from "./family-commands";
 import { centsToString, normalizeFreeText, toCents } from "./grading";
+import { assignRetryQuestionInTransaction, reconcileAttemptRetry } from "./retry-queue";
 import {
   isAnswerPresent,
   type AcceptedAnswerAddResponse,
@@ -18,7 +19,10 @@ import {
   type AttemptFigure,
   type AttemptMediaRef,
   type OverrideVerdictValue,
+  type ParentNoteSummary,
+  type RetryAssignmentResponse,
   type ReviewQuestion,
+  type ReviewRetryAssignment,
   type ReviewSnapshot,
   type ReviewTopicSummary,
 } from "./paper-types";
@@ -160,6 +164,19 @@ async function resolveActorLabel(tx: Prisma.TransactionClient, accountId: string
   return row?.label ?? null;
 }
 
+async function latestAttemptNote(
+  tx: Prisma.TransactionClient,
+  familyId: string,
+  attemptId: string,
+): Promise<ParentNoteSummary | null> {
+  const row = await tx.parentNote.findFirst({
+    where: { familyId, attemptId },
+    orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+    select: { id: true, text: true, publishedAt: true },
+  });
+  return row ? { noteId: row.id, text: row.text, publishedAt: row.publishedAt.toISOString() } : null;
+}
+
 async function buildReviewSnapshot(
   tx: Prisma.TransactionClient,
   attemptId: string,
@@ -222,6 +239,24 @@ async function buildReviewSnapshot(
     if (!sectionCodes.includes(placement.section)) sectionCodes.push(placement.section);
   }
   const sectionNumberByCode = new Map(sectionCodes.map((code, index) => [code, index + 1]));
+
+  // A question shows as assigned while this attempt's manual source keeps its item active.
+  const manualSources = await tx.retrySource.findMany({
+    where: { familyId, attemptId: attempt.id, kind: "MANUAL", retryItem: { status: "ACTIVE" } },
+    select: {
+      cycle: true,
+      retryItem: { select: { id: true, cycle: true, dueAt: true, questionVersionId: true } },
+    },
+  });
+  const assignmentByQuestion = new Map<string, ReviewRetryAssignment>();
+  for (const source of manualSources) {
+    if (source.cycle !== source.retryItem.cycle) continue;
+    assignmentByQuestion.set(source.retryItem.questionVersionId, {
+      retryItemId: source.retryItem.id,
+      dueAt: source.retryItem.dueAt.toISOString(),
+    });
+  }
+  const note = await latestAttemptNote(tx, familyId, attempt.id);
 
   const topicMap = new Map<string, ReviewTopicSummary>();
   const questions: ReviewQuestion[] = [];
@@ -315,6 +350,7 @@ async function buildReviewSnapshot(
       acceptedAnswers: canManageAcceptedAnswers && qv.type === "TEXT"
         ? (acceptedByQuestion.get(qv.id) ?? [])
         : [],
+      retryAssignment: assignmentByQuestion.get(qv.id) ?? null,
     });
   }
 
@@ -356,7 +392,7 @@ async function buildReviewSnapshot(
     canManageAcceptedAnswers,
     topics: [...topicMap.values()],
     questions,
-    note: null,
+    note,
     resultUrl: `/attempts/${attempt.id}/result`,
   };
 }
@@ -470,6 +506,7 @@ export function saveAttemptReview(
         select: {
           id: true,
           familyId: true,
+          learnerId: true,
           paperVersionId: true,
           status: true,
           reviewRevision: true,
@@ -584,6 +621,17 @@ export function saveAttemptReview(
           committedAt: now,
         },
       });
+
+      // Each saved review reconciles automatic retry against the committed effective verdicts.
+      const effectiveVerdicts = new Map(attempt.systemGrades.map((grade) => [
+        grade.questionVersionId,
+        overrideByQuestion.get(grade.questionVersionId)?.verdict ?? grade.verdict,
+      ]));
+      await reconcileAttemptRetry(
+        tx,
+        { familyId: member.familyId, learnerId: attempt.learnerId, attemptId: attempt.id, now },
+        effectiveVerdicts,
+      );
 
       await auditFamilyEvent(tx, account.id, attempt.id, "REVIEW_SAVE");
 
@@ -831,4 +879,122 @@ export function removeAcceptedAnswer(
       };
     },
   );
+}
+
+function parseNoteText(body: Record<string, unknown>): string {
+  const raw = body.text;
+  if (typeof raw !== "string" || raw.includes("\0")) {
+    throw new ApiProblem(422, "INVALID_INPUT", { fields: { text: "INVALID_NOTE" } });
+  }
+  const text = raw.trim();
+  if (!text) throw new ApiProblem(422, "INVALID_INPUT", { fields: { text: "NOTE_REQUIRED" } });
+  if ([...text].length > 240) throw new ApiProblem(422, "INVALID_INPUT", { fields: { text: "NOTE_TOO_LONG" } });
+  return text;
+}
+
+async function requireSubmittedAttempt(tx: Prisma.TransactionClient, familyId: string, attemptId: string) {
+  const attempt = await tx.attempt.findFirst({
+    where: { id: attemptId, familyId },
+    select: { id: true, learnerId: true, paperVersionId: true, status: true },
+  });
+  if (!attempt) throw new ApiProblem(404, "NOT_FOUND");
+  if (attempt.status === "IN_PROGRESS") {
+    throw new ApiProblem(409, "ATTEMPT_NOT_SUBMITTED", {
+      current: { attemptId: attempt.id, status: attempt.status },
+    });
+  }
+  return attempt;
+}
+
+/** Publish an encouraging note from review, separately from grading (FR-23). */
+export function publishReviewNote(
+  account: VerifiedAccount,
+  attemptParam: string,
+  body: Record<string, unknown>,
+  key: string,
+): Promise<ParentNoteSummary> {
+  const attemptId = resourceId(attemptParam);
+  const text = parseNoteText(body);
+
+  return familyCommand<ParentNoteSummary>(
+    account,
+    { action: "REVIEW_NOTE_PUBLISH", key, input: { attemptId, text } },
+    async (tx, member) => {
+      const attempt = await requireSubmittedAttempt(tx, member.familyId, attemptId);
+      const publishedAt = await databaseNow(tx);
+      const note = await tx.parentNote.create({
+        data: {
+          familyId: member.familyId,
+          learnerId: attempt.learnerId,
+          attemptId: attempt.id,
+          authorAccountId: account.id,
+          text,
+          publishedAt,
+        },
+        select: { id: true, text: true, publishedAt: true },
+      });
+      await auditFamilyEvent(tx, account.id, attempt.id, "REVIEW_NOTE_PUBLISH");
+      return { noteId: note.id, text: note.text, publishedAt: note.publishedAt.toISOString() };
+    },
+  );
+}
+
+/** Assign one question from a submitted attempt to the learner's retry queue (FR-23, OQ-08). */
+export function assignRetryQuestion(
+  account: VerifiedAccount,
+  attemptParam: string,
+  questionParam: string,
+  key: string,
+): Promise<RetryAssignmentResponse> {
+  const attemptId = resourceId(attemptParam);
+  const questionId = resourceId(questionParam);
+
+  return familyCommand<RetryAssignmentResponse>(
+    account,
+    { action: "RETRY_ASSIGN", key, input: { attemptId, questionId } },
+    async (tx, member) => {
+      const attempt = await requireSubmittedAttempt(tx, member.familyId, attemptId);
+      const placement = await tx.paperQuestion.findUnique({
+        where: {
+          paperVersionId_questionVersionId: {
+            paperVersionId: attempt.paperVersionId,
+            questionVersionId: questionId,
+          },
+        },
+        select: { questionVersionId: true },
+      });
+      if (!placement) throw new ApiProblem(404, "NOT_FOUND");
+
+      const now = await databaseNow(tx);
+      const assigned = await assignRetryQuestionInTransaction(
+        tx,
+        { familyId: member.familyId, learnerId: attempt.learnerId, attemptId: attempt.id, now, accountId: account.id },
+        questionId,
+      );
+      await auditFamilyEvent(tx, account.id, attempt.id, "RETRY_ASSIGN");
+      return {
+        retryItemId: assigned.retryItemId,
+        questionId,
+        dueAt: assigned.dueAt.toISOString(),
+        status: assigned.status,
+      };
+    },
+  );
+}
+
+/** The latest published note for a learner's Home (FR-23, FR-25). */
+export function getLatestLearnerNote(
+  account: VerifiedAccount,
+  learnerParam: string,
+): Promise<ParentNoteSummary | null> {
+  const learnerId = resourceId(learnerParam);
+  return withAccountTransaction(account, async (tx) => {
+    const member = await requireMembership(tx, account.id);
+    const row = await tx.parentNote.findFirst({
+      where: { familyId: member.familyId, learnerId },
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+      select: { id: true, text: true, publishedAt: true },
+    });
+    return row ? { noteId: row.id, text: row.text, publishedAt: row.publishedAt.toISOString() } : null;
+  });
 }

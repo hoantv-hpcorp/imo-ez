@@ -5,10 +5,12 @@ import type { ReactNode } from "react";
 import { authMessages } from "@/lib/auth-messages";
 import type { Locale } from "@/lib/messages";
 import { paperMessages } from "@/lib/paper-messages";
-import { formatPaperTitle, type LearnerCatalog } from "@/lib/paper-types";
+import { formatPaperTitle, type LearnerCatalog, type ParentNoteSummary } from "@/lib/paper-types";
+import { retryMessages } from "@/lib/retry-messages";
 import { Brand, LanguageSwitch } from "./branding";
 import { Icon, type IconName } from "./icons";
 import { PaperCatalog } from "./paper-catalog";
+import { RetryPractice } from "./retry-practice";
 import { usePreview, type Learner } from "./preview-context";
 import { RecoveryNotice } from "./ui-states";
 import { SignOutButton, useSignOut } from "./family-setup";
@@ -41,7 +43,7 @@ export function SectionUnavailable({ attempt = false }: { attempt?: boolean }) {
     link={{ label: m.backToFamily, href: "/family" }} /></main>;
 }
 
-type NavigationItem = { key: string; label: string; href: string; icon: IconName };
+type NavigationItem = { key: string; label: string; href: string; icon: IconName; badge?: number };
 
 function ParentAccountCard({ settingsHref }: { settingsHref: string }) {
   const { locale, m, live, account } = usePreview();
@@ -99,11 +101,12 @@ function AccountDataCard() {
   );
 }
 
-export function WorkspaceShell({ mode, learner, active, children }: {
+export function WorkspaceShell({ mode, learner, active, children, retryDueCount = 0 }: {
   mode: "child" | "parent";
   learner: Learner;
   active: ChildSection | ParentSection;
   children: ReactNode;
+  retryDueCount?: number;
 }) {
   const { locale, m } = usePreview();
   const child = mode === "child";
@@ -111,7 +114,8 @@ export function WorkspaceShell({ mode, learner, active, children }: {
   const baseParent = `/parent/${learner.id}`;
   const settingsHref = `/settings?learner=${learner.id}`;
   const items: NavigationItem[] = child
-    ? Object.entries(childSections).map(([key, [label, icon, path]]) => ({ key, label: m[label], icon, href: `${baseChild}${path}` }))
+    ? Object.entries(childSections).map(([key, [label, icon, path]]) => ({ key, label: m[label], icon, href: `${baseChild}${path}`,
+      badge: key === "retry" && retryDueCount > 0 ? retryDueCount : undefined }))
     : [
       { key: "overview", label: m.overview, icon: "chart", href: `${baseParent}/overview` },
       { key: "pending", label: m.pendingReview, icon: "eye", href: `${baseParent}/history?status=pending` },
@@ -127,7 +131,8 @@ export function WorkspaceShell({ mode, learner, active, children }: {
         <Link className="workspace-brand" href="/family"><Brand subtitle={subtitle} /></Link>
         <nav className="workspace-nav" aria-label={subtitle}>
           {items.map((item) => <Link key={item.key} className="workspace-nav-link" href={item.href}
-            aria-current={active === item.key ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></Link>)}
+            aria-current={active === item.key ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span>
+            {item.badge !== undefined && <span className="nav-badge" aria-label={retryMessages[locale].dueBadge(item.badge)}>{item.badge}</span>}</Link>)}
         </nav>
         <div className="workspace-profile">
           <Link className="button button-line switch-mode" href={child ? `${baseParent}/overview` : baseChild}>
@@ -160,10 +165,14 @@ export function ChildPage({
   learnerId,
   section,
   initialCatalog,
+  latestNote = null,
+  retryDueCount = 0,
 }: {
   learnerId: string;
   section: ChildSection;
   initialCatalog?: LearnerCatalog;
+  latestNote?: ParentNoteSummary | null;
+  retryDueCount?: number;
 }) {
   const { locale, m, learners, live } = usePreview();
   const pm = paperMessages[locale];
@@ -176,11 +185,11 @@ export function ChildPage({
     .find((card) => card.openAttempt !== null);
 
   return (
-    <WorkspaceShell mode="child" learner={learner} active={section}>
-      <div className="workspace-heading">
+    <WorkspaceShell mode="child" learner={learner} active={section} retryDueCount={retryDueCount}>
+      {!(live && section === "retry") && <div className="workspace-heading">
         <span className="pill tint-leaf">{m.grade} {learner.grade}</span>
         <h1>{section === "home" ? `${m.greeting}, ${learner.name}!` : m[childSections[section][0]]}</h1>
-      </div>
+      </div>}
       {live ? (
         section === "papers" ? (
           <PaperCatalog
@@ -189,8 +198,11 @@ export function ChildPage({
             learnerGrade={learner.grade}
             initialCatalog={initialCatalog}
           />
+        ) : section === "retry" ? (
+          <RetryPractice key={learner.id} learnerId={learner.id} locale={locale} title={m.reviewTogether} />
         ) : section === "home" ? (
-          openPaper && openPaper.openAttempt ? (
+          <>
+          {openPaper && openPaper.openAttempt ? (
             <section className="paper-preview card" aria-labelledby="resume-paper-title">
               <span className="paper-icon tint-sky"><Icon name="book" /></span>
               <div className="home-paper-copy">
@@ -221,7 +233,17 @@ export function ChildPage({
                 </Link>
               </div>
             </section>
-          )
+          )}
+          {latestNote && (
+            <section className="home-note" aria-labelledby="home-note-title">
+              <span className="home-note-icon" aria-hidden="true"><Icon name="mail" /></span>
+              <div>
+                <h2 id="home-note-title">{retryMessages[locale].homeNoteHeading}</h2>
+                <p>{latestNote.text}</p>
+              </div>
+            </section>
+          )}
+          </>
         ) : (
           <div className="card empty-card"><p>{m.noPreviewData}</p></div>
         )

@@ -13,7 +13,9 @@ import {
 } from "./attempts";
 import { withAccountTransaction } from "./database";
 import { requireMembership } from "./family";
+import { addAutomaticRetrySources, countAttemptRetryEntries } from "./retry-queue";
 import { resourceId } from "./family-commands";
+import { fulfillPaperAssignment } from "./paper-assignments";
 import type {
   AttemptResult,
   AttemptResultQuestion,
@@ -280,6 +282,15 @@ export async function finalizeAttemptInTransaction(
     await tx.systemGrade.createMany({ data: gradeRows });
   }
 
+  // Follow-up commits with the grades: clear the fulfilled paper assignment and queue
+  // incorrect and unanswered questions for retry using the submitted system verdicts (FR-23).
+  await fulfillPaperAssignment(tx, attempt, submittedAt);
+  await addAutomaticRetrySources(
+    tx,
+    { familyId: attempt.familyId, learnerId: attempt.learnerId, attemptId: attempt.id, now },
+    gradeRows.filter((row) => row.verdict !== "CORRECT").map((row) => row.questionVersionId),
+  );
+
   return toSubmissionReceipt(updated);
 }
 
@@ -508,7 +519,7 @@ export function getAttemptResult(
       revisitCount,
       bestTopic,
       starsEarned: computeAttemptStars(systemPointsCents, maxPointsCents),
-      retryAddedCount: 0,
+      retryAddedCount: await countAttemptRetryEntries(tx, member.familyId, attempt.id),
       earnedBadges: [],
       outcomes,
       reviewUrl: `/parent/review/${attempt.id}`,
