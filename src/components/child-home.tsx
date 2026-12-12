@@ -97,7 +97,8 @@ function GoalHero({ home, locale }: { home: LearnerHome; locale: Locale }) {
   const { target, count, met } = home.goal;
   const base = `/learn/${home.learnerId}`;
   const retry = home.recommendations.find((item) => item.kind === "RETRY");
-  const paper = home.recommendations.find((item) => item.kind !== "RETRY");
+  const paper = home.recommendations.find(
+    (item): item is Extract<HomeRecommendation, { paper: unknown }> => "paper" in item);
 
   const action = met
     ? { href: `${base}/garden`, label: hm.openGarden }
@@ -204,6 +205,19 @@ function RecommendationCard({ item, learnerId, locale }: {
         <h3>{hm.retryTitle(item.dueCount)}</h3>
         <p>{hm.retryBody}</p>
         <span className="home-rec-meta"><span><Icon name="clock" />{hm.minutes(Math.min(item.dueCount, 5))}</span></span>
+      </Link>
+    );
+  }
+  if (item.kind === "VOCABULARY") {
+    const { deck } = item;
+    return (
+      <Link className="home-rec" href={`/learn/${learnerId}/vocabulary?deck=${deck.deckId}`}>
+        <span className="home-rec-pills"><span className="pill tint-plum">{hm.vocabularyTag}</span></span>
+        <h3><span aria-hidden="true">{deck.emoji} </span>{deck.title[locale]}</h3>
+        <p>{hm.vocabularyBody}</p>
+        <span className="home-rec-meta">
+          <span><Icon name="words" />{hm.vocabularyProgress(deck.rememberedCount, deck.totalCount)}</span>
+        </span>
       </Link>
     );
   }

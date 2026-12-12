@@ -224,6 +224,58 @@ async function storeVersion(db, actor, paper) {
   }
 }
 
+/** Cards are matched by their source ID, so corrections keep each learner's markings. */
+async function storeDeck(db, actor, deck, review) {
+  const target = "vocabulary:" + deck.slug;
+  await db.query("BEGIN");
+  try {
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [target]);
+    const { rows: [existing] } = await db.query(
+      "SELECT id, source_digest, position FROM imo_private.vocabulary_decks WHERE slug = $1", [deck.slug]);
+    if (existing?.source_digest === deck.digest && existing.position === deck.position) {
+      await audit(db, actor, target, "unchanged");
+      await db.query("COMMIT");
+      return { outcome: "unchanged", deckId: existing.id };
+    }
+    const mediaIds = await upsertAssets(db, deck.assets);
+    const { rows: [record] } = await db.query(
+      "INSERT INTO imo_private.vocabulary_decks "
+      + "(slug, position, emoji, title_vi, title_en, source_digest, reviewed_by, reviewed_at) "
+      + "VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (slug) DO UPDATE SET position = EXCLUDED.position, "
+      + "emoji = EXCLUDED.emoji, title_vi = EXCLUDED.title_vi, title_en = EXCLUDED.title_en, "
+      + "source_digest = EXCLUDED.source_digest, reviewed_by = EXCLUDED.reviewed_by, "
+      + "reviewed_at = EXCLUDED.reviewed_at, published_at = now() RETURNING id",
+      [deck.slug, deck.position, deck.emoji, deck.titleVi, deck.titleEn, deck.digest, review.reviewedBy, review.reviewedAt],
+    );
+    const cards = deck.cards.map((card) => ({
+      source_id: card.sourceId, position: card.position, term: card.term, pronunciation: card.pronunciation,
+      meaning_vi: card.meaningVi, example_en: card.exampleEn, example_vi: card.exampleVi,
+      audio_asset_id: card.audioDigest ? mediaIds.get(card.audioDigest) : null,
+    }));
+    await db.query(
+      "INSERT INTO imo_private.vocabulary_cards "
+      + "(deck_id, source_id, position, term, pronunciation, meaning_vi, example_en, example_vi, audio_asset_id) "
+      + "SELECT $1, c.* FROM jsonb_to_recordset($2) AS c(source_id text, position smallint, term text, "
+      + "pronunciation text, meaning_vi text, example_en text, example_vi text, audio_asset_id uuid) "
+      + "ON CONFLICT (deck_id, source_id) DO UPDATE SET position = EXCLUDED.position, term = EXCLUDED.term, "
+      + "pronunciation = EXCLUDED.pronunciation, meaning_vi = EXCLUDED.meaning_vi, example_en = EXCLUDED.example_en, "
+      + "example_vi = EXCLUDED.example_vi, audio_asset_id = EXCLUDED.audio_asset_id, retired_at = NULL",
+      [record.id, JSON.stringify(cards)],
+    );
+    await db.query(
+      "UPDATE imo_private.vocabulary_cards SET retired_at = now() "
+      + "WHERE deck_id = $1 AND retired_at IS NULL AND source_id <> ALL($2::text[])",
+      [record.id, deck.cards.map((card) => card.sourceId)],
+    );
+    await audit(db, actor, target, "published");
+    await db.query("COMMIT");
+    return { outcome: "published", deckId: record.id };
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
+
 export async function connectPublisher(env = process.env) {
   const target = getTarget(env);
   const db = new pg.Client({
@@ -253,6 +305,12 @@ export async function connectPublisher(env = process.env) {
       await uploadPaperAssets(target, paper);
       if (databaseError) throw databaseError;
       return storeVersion(db, target.actor, paper);
+    },
+    async publishDeck(deck, review) {
+      if (databaseError) throw databaseError;
+      await Promise.all([...deck.assets.values()].map((asset) => uploadAsset(target, asset)));
+      if (databaseError) throw databaseError;
+      return storeDeck(db, target.actor, deck, review);
     },
     record: (targetId, outcome) => audit(db, target.actor, targetId, outcome),
     close: () => db.end(),

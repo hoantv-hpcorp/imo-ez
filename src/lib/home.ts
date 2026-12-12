@@ -11,6 +11,7 @@ import { listHomeNotesInTransaction } from "./review";
 import { addDays, goalOn, mondayOf, weekStreak } from "./reward-rules";
 import { loadLearnerRewards } from "./rewards";
 import type { VerifiedAccount } from "./supabase";
+import { startedDeckInTransaction } from "./vocabulary";
 
 async function requireLearner(tx: Prisma.TransactionClient, familyId: string, learnerId: string) {
   const learner = await tx.learner.findFirst({ where: { id: learnerId, familyId }, select: { id: true, grade: true } });
@@ -168,11 +169,14 @@ export function getLearnerHome(account: VerifiedAccount, learnerParam: string): 
     const dueCount = await tx.retryItem.count({
       where: { familyId, learnerId, status: "ACTIVE", dueAt: { lte: now } },
     });
-    // Due retry, then assigned paper, then unstarted paper (OQ-09). A started vocabulary deck
-    // ranks between the two papers once decks exist.
+    const papers = await paperSuggestions(tx, familyId, learner);
+    const deck = await startedDeckInTransaction(tx, familyId, learnerId);
+    // Due retry, then assigned paper, then started vocabulary deck, then unstarted paper (OQ-09).
     const recommendations: HomeRecommendation[] = [
       ...(dueCount > 0 ? [{ kind: "RETRY" as const, dueCount }] : []),
-      ...await paperSuggestions(tx, familyId, learner),
+      ...papers.filter((item) => item.kind === "ASSIGNED_PAPER"),
+      ...(deck ? [{ kind: "VOCABULARY" as const, deck }] : []),
+      ...papers.filter((item) => item.kind === "NEW_PAPER"),
     ];
 
     return {

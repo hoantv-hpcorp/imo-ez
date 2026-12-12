@@ -1,5 +1,6 @@
 import type { AttemptModeValue, HomeNote } from "./paper-types";
 import type { BadgeCode } from "./reward-rules";
+import type { VocabularyDeckSummary } from "./vocabulary-types";
 
 export type HomePaper = {
   paperId: string;
@@ -25,6 +26,7 @@ export type HomeResume = {
 
 export type HomeRecommendation =
   | { kind: "RETRY"; dueCount: number }
+  | { kind: "VOCABULARY"; deck: VocabularyDeckSummary }
   | { kind: "ASSIGNED_PAPER" | "NEW_PAPER"; paper: HomePaper; questionCount: number; durationMinutes: number | null };
 
 export type WeekDay = { date: string; studied: boolean };
