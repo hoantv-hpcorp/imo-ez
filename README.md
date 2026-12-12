@@ -55,6 +55,10 @@ Copy-Item .env.example .env.local
 | `NEXT_PUBLIC_SUPABASE_URL` | Public Supabase project URL for Auth. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public Supabase publishable key for Auth. |
 | `SUPABASE_STORAGE_SECRET_KEY` | Server-only Supabase secret key for authorized `/api/media/[id]` reads from private `exam-media` Storage. |
+| `WORKER_DATABASE_URL` | Server-only pooled connection for `imo_worker`, used by the internal jobs. |
+| `INTERNAL_JOB_SECRET` | Server-only bearer secret for `/api/internal/jobs/*`. |
+| `DELETION_LEDGER_SUPABASE_URL` | Server-only URL of the separate Supabase project that keeps deletion records for restores. |
+| `DELETION_LEDGER_SUPABASE_KEY` | Server-only secret key for that project. [Retention and restore](../docs/environments.md#schedule-the-retention-job-and-restore-a-backup) |
 | `OPENAI_API_KEY` | Server-only OpenAI key for question explanations and AI solutions. |
 | `OPENAI_MODEL` | OpenAI model with image input and structured output. |
 

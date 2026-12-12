@@ -6,7 +6,7 @@ import { ClientApiError, recoverFamilyAccess } from "@/lib/client-api";
 import { usePreview, type Learner } from "./preview-context";
 import { FieldError } from "./ui-states";
 
-export function LearnerEdit({ learner }: { learner: Learner }) {
+export function LearnerEdit({ learner, onDone }: { learner: Learner; onDone: () => void }) {
   const { locale, m, editLearner } = usePreview();
   const text = authMessages[locale];
   const [saving, setSaving] = useState(false);
@@ -20,6 +20,7 @@ export function LearnerEdit({ learner }: { learner: Learner }) {
     setSaving(true);
     try {
       await editLearner(learner.id, String(data.get("nickname") ?? ""), Number(data.get("grade")));
+      onDone();
     } catch (failure) {
       if (recoverFamilyAccess(failure)) return;
       const fields = failure instanceof ClientApiError ? failure.fields : undefined;
@@ -39,7 +40,7 @@ export function LearnerEdit({ learner }: { learner: Learner }) {
   }
 
   return (
-    <section className="card empty-card">
+    <>
       <h2>{text.editProfile}</h2>
       <form className="auth-fields" onSubmit={save}>
         <label htmlFor="edit-nickname">{m.nickname}</label>
@@ -53,8 +54,11 @@ export function LearnerEdit({ learner }: { learner: Learner }) {
         </select>
         <FieldError id="edit-grade-error" message={errors.grade} />
         <FieldError id="edit-profile-error" message={errors.request} />
-        <button className="button button-primary" type="submit" disabled={saving}>{saving ? text.checking : text.saveProfile}</button>
+        <div className="modal-actions">
+          <button className="button button-line" type="button" disabled={saving} onClick={onDone}>{m.cancel}</button>
+          <button className="button button-primary" type="submit" disabled={saving}>{saving ? text.checking : text.saveProfile}</button>
+        </div>
       </form>
-    </section>
+    </>
   );
 }

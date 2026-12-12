@@ -1,6 +1,9 @@
 export const familyMessages = {
   vi: {
     title: "Gia đình",
+    titleFor: (name: string) => `Gia đình của ${name}`,
+    inviteByEmail: "Mời qua email",
+    sendInvite: "Gửi lời mời",
     members: "Thành viên",
     join: "Tham gia gia đình",
     joinUnavailable: "Không thể dùng lời mời này.",
@@ -41,6 +44,9 @@ export const familyMessages = {
   },
   en: {
     title: "Family",
+    titleFor: (name: string) => `${name}'s family`,
+    inviteByEmail: "Invite by email",
+    sendInvite: "Send invitation",
     members: "Members",
     join: "Join family",
     joinUnavailable: "This invitation is unavailable.",
