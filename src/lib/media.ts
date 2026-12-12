@@ -28,17 +28,20 @@ function storageConfig() {
 }
 
 function parseMediaContext(params: URLSearchParams) {
-  const rawAttemptId = params.get("attemptId")?.trim() ?? "";
-  const rawRetryId = params.get("retrySessionId")?.trim() ?? "";
-  if ((rawAttemptId && rawRetryId) || (!rawAttemptId && !rawRetryId)) {
+  const given = ([
+    ["attempt", "attemptId"],
+    ["review", "reviewAttemptId"],
+    ["retry", "retrySessionId"],
+  ] as const).flatMap(([kind, name]) => {
+    const value = params.get(name)?.trim();
+    return value ? [{ kind, value }] : [];
+  });
+  if (given.length !== 1) {
     throw new ApiProblem(422, "INVALID_INPUT", { fields: { context: "MEDIA_CONTEXT_REQUIRED" } });
   }
-  if (rawAttemptId) {
-    if (!uidPattern.test(rawAttemptId)) throw new ApiProblem(404, "NOT_FOUND");
-    return { kind: "attempt" as const, id: rawAttemptId.toLowerCase() };
-  }
-  if (!uidPattern.test(rawRetryId)) throw new ApiProblem(404, "NOT_FOUND");
-  return { kind: "retry" as const, id: rawRetryId.toLowerCase() };
+  const [{ kind, value }] = given;
+  if (!uidPattern.test(value)) throw new ApiProblem(404, "NOT_FOUND");
+  return { kind, id: value.toLowerCase() };
 }
 
 function matchesEtag(header: string | null, etag: string): boolean {
@@ -47,6 +50,31 @@ function matchesEtag(header: string | null, etag: string): boolean {
     .split(",")
     .map((part) => part.trim().replace(/^W\//, ""))
     .some((candidate) => candidate === "*" || candidate === etag);
+}
+
+async function fetchStoredObject(storageKey: string): Promise<Response> {
+  const storage = storageConfig();
+  if (!storage) throw new ApiProblem(503, "TEMPORARY_UNAVAILABLE");
+  try {
+    return await fetch(new URL(`/storage/v1/object/authenticated/${bucketName}/${storageKey}`, storage.origin), {
+      method: "GET",
+      headers: storage.authHeaders,
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new ApiProblem(503, "TEMPORARY_UNAVAILABLE");
+  }
+}
+
+/** A published question image as a data URL, so the AI provider never receives a storage link. */
+export async function downloadMediaDataUrl(asset: { storageKey: string; contentType: string }): Promise<string> {
+  const upstream = await fetchStoredObject(asset.storageKey);
+  if (!upstream.ok) {
+    await upstream.body?.cancel();
+    throw new ApiProblem(503, "TEMPORARY_UNAVAILABLE");
+  }
+  return `data:${asset.contentType};base64,${Buffer.from(await upstream.arrayBuffer()).toString("base64")}`;
 }
 
 export async function serveAuthorizedMedia(
@@ -100,10 +128,13 @@ export async function serveAuthorizedMedia(
     });
     if (!attempt) throw new ApiProblem(404, "NOT_FOUND");
 
-    // Solution media and post-submission aids are authorized by parent review and eligible
-    // retry (FR-16, P4/L2), not by an attempt context, so they stay unavailable here.
+    // Solution media is served only to parent review of a submitted attempt and to eligible
+    // retry (FR-16, FR-22), never through the attempt context.
     const allowedPurposes: string[] = ["QUESTION_SNAPSHOT", "FIGURE", "OPTION"];
-    if (attempt.status === "IN_PROGRESS" && attempt.mode === "PRACTICE" && attempt.practiceHintsEnabled) {
+    if (context.kind === "review") {
+      if (attempt.status === "IN_PROGRESS") throw new ApiProblem(404, "NOT_FOUND");
+      allowedPurposes.push("SOLUTION_SNAPSHOT", "SOLUTION_FIGURE");
+    } else if (attempt.status === "IN_PROGRESS" && attempt.mode === "PRACTICE" && attempt.practiceHintsEnabled) {
       allowedPurposes.push("HINT_AUDIO");
     }
 
@@ -146,23 +177,7 @@ export async function serveAuthorizedMedia(
     return new NextResponse(null, { status: 304, headers: baseHeaders });
   }
 
-  const storage = storageConfig();
-  if (!storage) throw new ApiProblem(503, "TEMPORARY_UNAVAILABLE");
-
-  let upstream: Response;
-  try {
-    upstream = await fetch(
-      new URL(`/storage/v1/object/authenticated/${bucketName}/${asset.storageKey}`, storage.origin),
-      {
-        method: "GET",
-        headers: storage.authHeaders,
-        redirect: "error",
-        signal: AbortSignal.timeout(15_000),
-      },
-    );
-  } catch {
-    throw new ApiProblem(503, "TEMPORARY_UNAVAILABLE");
-  }
+  const upstream = await fetchStoredObject(asset.storageKey);
 
   if (upstream.status === 404 || upstream.status === 400) {
     await upstream.body?.cancel();
