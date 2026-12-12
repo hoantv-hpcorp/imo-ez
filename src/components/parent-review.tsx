@@ -27,6 +27,7 @@ import { Icon } from "./icons";
 import { LearningAidPanel } from "./learning-aid-panel";
 import { WorkspaceShell } from "./learning-shell";
 import { usePreview, type Learner } from "./preview-context";
+import { useReviewChangeSequence } from "./use-review-change-sequence";
 
 type ReviewFilter = "all" | "needed" | "flagged" | "overrides";
 
@@ -290,15 +291,19 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
     };
   }, [draft, snapshot.questions, snapshot.systemPoints]);
 
+  const shown = useReviewChangeSequence(preview);
+  const { leaving, play: playChange, reset: resetChange } = shown;
+
   const filteredQuestions = useMemo(() => {
     return snapshot.questions.filter((q) => {
+      if (leaving.includes(q.questionId)) return true;
       const effectiveVerdict = preview.verdictByQuestion.get(q.questionId) ?? q.effectiveVerdict;
       if (filter === "needed") return effectiveVerdict !== "CORRECT";
       if (filter === "flagged") return q.flagged;
       if (filter === "overrides") return Boolean(draft[q.questionId]);
       return true;
     });
-  }, [draft, filter, preview.verdictByQuestion, snapshot.questions]);
+  }, [draft, filter, leaving, preview.verdictByQuestion, snapshot.questions]);
 
   const toggleOpen = useCallback((questionId: string) => {
     // Closing a row unmounts its panels, so forget them and stop any video or speech.
@@ -418,6 +423,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
         { method: "PUT", key },
       );
       saveKeyRef.current = null;
+      resetChange();
       setSnapshot(committed);
       setDraft(draftFromSnapshot(committed));
       setReasonErrors({});
@@ -451,7 +457,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
     } finally {
       setSaving(false);
     }
-  }, [draft, pm, saving, snapshot.attemptId, snapshot.questions, snapshot.reviewRevision]);
+  }, [draft, pm, resetChange, saving, snapshot.attemptId, snapshot.questions, snapshot.reviewRevision]);
 
   const handleReload = useCallback(async () => {
     setSaveError(null);
@@ -459,6 +465,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
     try {
       const fresh = staleSnapshot ?? await readApi<ReviewSnapshot>(`/api/attempts/${snapshot.attemptId}/review`);
       saveKeyRef.current = null;
+      resetChange();
       setSnapshot(fresh);
       setDraft(draftFromSnapshot(fresh));
       setStaleSnapshot(null);
@@ -467,7 +474,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
       if (recoverFamilyAccess(error)) return;
       setSaveError(pm.reviewSaveError);
     }
-  }, [pm.reviewSaveError, snapshot.attemptId, staleSnapshot]);
+  }, [pm.reviewSaveError, resetChange, snapshot.attemptId, staleSnapshot]);
 
   const handleAssignRetry = useCallback(async (questionId: string) => {
     setAssignBusy((prev) => ({ ...prev, [questionId]: true }));
@@ -648,12 +655,17 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
     return { text: pm.reviewPillRevisit, tone: "tint-berry" };
   }
 
+  const selectFilter = (next: ReviewFilter) => {
+    resetChange();
+    setFilter(next);
+  };
+
   const scoreLabel = dirty
     ? pm.reviewScorePreview
     : (snapshot.reviewRevision > 0 ? pm.reviewScoreCommitted : pm.reviewScoreProvisional);
 
-  const deltaText = preview.deltaCents !== 0
-    ? pm.reviewDeltaLabel(`${preview.deltaCents > 0 ? "+" : ""}${formatCents(preview.deltaCents)}`)
+  const deltaText = shown.deltaCents !== 0
+    ? pm.reviewDeltaLabel(`${shown.deltaCents > 0 ? "+" : ""}${formatCents(shown.deltaCents)}`)
     : null;
 
   const subtitleParts = [
@@ -691,7 +703,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
               role="tab"
               aria-selected={filter === "all"}
               className={`review-chip${filter === "all" ? " is-active" : ""}`}
-              onClick={() => setFilter("all")}
+              onClick={() => selectFilter("all")}
             >
               {pm.reviewFilterAll} · {snapshot.questions.length}
             </button>
@@ -700,16 +712,18 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
               role="tab"
               aria-selected={filter === "needed"}
               className={`review-chip${filter === "needed" ? " is-active" : ""}`}
-              onClick={() => setFilter("needed")}
+              onClick={() => selectFilter("needed")}
             >
-              {pm.reviewFilterNeeded} · {preview.neededCount}
+              <span>
+                {pm.reviewFilterNeeded} · <span className={`review-count${shown.flash.needed ? " is-flash" : ""}`}>{shown.neededCount}</span>
+              </span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={filter === "flagged"}
               className={`review-chip${filter === "flagged" ? " is-active" : ""}`}
-              onClick={() => setFilter("flagged")}
+              onClick={() => selectFilter("flagged")}
             >
               <Icon name="flag" />
               {pm.reviewFilterFlagged} · {preview.flaggedCount}
@@ -719,9 +733,11 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
               role="tab"
               aria-selected={filter === "overrides"}
               className={`review-chip${filter === "overrides" ? " is-active" : ""}`}
-              onClick={() => setFilter("overrides")}
+              onClick={() => selectFilter("overrides")}
             >
-              {pm.reviewFilterOverrides} · {preview.overrideCount}
+              <span>
+                {pm.reviewFilterOverrides} · <span className={`review-count${shown.flash.overrides ? " is-flash" : ""}`}>{shown.overrideCount}</span>
+              </span>
             </button>
           </div>
 
@@ -767,333 +783,359 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
                 ? q.systemPoints
                 : (selectedChoice === "CORRECT" ? q.points : "0");
               // Picking the system judgement again drops the override instead of storing a copy of it.
-              const chooseVerdict = (verdict: OverrideVerdictValue) => (verdict === systemChoice
-                ? clearOverride(q.questionId)
-                : setOverrideVerdict(q, verdict));
+              const chooseVerdict = (verdict: OverrideVerdictValue) => {
+                if (verdict === selectedChoice) return;
+                const wasCorrect = effectiveVerdict === "CORRECT";
+                const willBeCorrect = verdict === "CORRECT";
+                const willOverride = verdict !== systemChoice;
+                const maxCents = parseCents(q.points);
+                const currentCents = override ? (wasCorrect ? maxCents : 0) : parseCents(q.systemPoints);
+                const nextCents = willOverride ? (willBeCorrect ? maxCents : 0) : parseCents(q.systemPoints);
+                playChange({
+                  questionId: q.questionId,
+                  leavesList: (filter === "needed" && !wasCorrect && willBeCorrect)
+                    || (filter === "overrides" && isChanged && !willOverride),
+                  neededChanged: wasCorrect !== willBeCorrect,
+                  overridesChanged: isChanged !== willOverride,
+                  changedTopic: wasCorrect !== willBeCorrect ? q.topic : null,
+                  scoreChanged: nextCents !== currentCents,
+                });
+                if (willOverride) setOverrideVerdict(q, verdict);
+                else clearOverride(q.questionId);
+              };
 
               const reasonError = reasonErrors[q.questionId];
               const qAcceptedStatus = acceptedStatus[q.questionId];
               const qAcceptedBusy = Boolean(acceptedBusy[q.questionId]);
 
+              const isLeaving = leaving.includes(q.questionId);
+
               return (
-                <article
-                  key={q.questionId}
-                  className={`review-qrow${isBad ? " is-bad" : ""}${isChanged ? " is-changed" : ""}${isOpen ? " is-open" : ""}`}
-                  data-question-number={q.number}
-                >
-                  <button
-                    type="button"
-                    className="review-qrow-head"
-                    aria-expanded={isOpen}
-                    aria-controls={bodyId}
-                    onClick={() => toggleOpen(q.questionId)}
-                  >
-                    <span className="review-qnum">{q.number}</span>
-                    <span className={`pill ${pill.tone}`}>{pill.text}</span>
-                    <span className="review-qpreview">{q.originalText}</span>
-                    {q.flagged && (
-                      <span className="review-flag-mark" aria-label={pm.reviewFilterFlagged}>
-                        <Icon name="flag" />
-                      </span>
-                    )}
-                    <span className="review-chev" aria-hidden="true">
-                      <Icon name="down" />
-                    </span>
-                  </button>
-
-                  {isOpen && (
-                    <div className="review-qrow-body" id={bodyId}>
-                      <div className="review-qmeta">
-                        <span className="pill tint-neutral">{topicLabel(q.topic, locale)}</span>
-                        <span className="muted-copy">
-                          {formatPoints(q.points)} {pm.resultScoreUnit}
+                <div key={q.questionId} className={`review-qslot${isLeaving ? " is-leaving" : ""}`} inert={isLeaving}>
+                  <div className="review-qslot-clip">
+                    <article
+                      className={`review-qrow${isBad ? " is-bad" : ""}${isChanged ? " is-changed" : ""}${isOpen ? " is-open" : ""}`}
+                      data-question-number={q.number}
+                    >
+                      <button
+                        type="button"
+                        className="review-qrow-head"
+                        aria-expanded={isOpen}
+                        aria-controls={bodyId}
+                        onClick={() => toggleOpen(q.questionId)}
+                      >
+                        <span className="review-qnum">{q.number}</span>
+                        <span className={`pill ${pill.tone}`}>{pill.text}</span>
+                        <span className="review-qpreview">{q.originalText}</span>
+                        {q.flagged && (
+                          <span className="review-flag-mark" aria-label={pm.reviewFilterFlagged}>
+                            <Icon name="flag" />
+                          </span>
+                        )}
+                        <span className="review-chev" aria-hidden="true">
+                          <Icon name="down" />
                         </span>
-                      </div>
+                      </button>
 
-                      <p className="review-qtext" lang="en">{q.originalText}</p>
-
-                      {q.translation && (
-                        <p className="review-support-body">{q.translation}</p>
-                      )}
-
-                      {!q.translation && q.glossary.length > 0 && (
-                        <div className="review-support-body">
-                          <dl>
-                            {q.glossary.map((item) => (
-                              <div key={`${item.en}-${item.vi}`}>
-                                <dt lang="en">{item.en}</dt>
-                                <dd>{item.vi}</dd>
+                      {isOpen && (
+                        <div className="review-qrow-collapse">
+                          <div className="review-qrow-clip">
+                            <div className="review-qrow-body" id={bodyId}>
+                              <div className="review-qmeta">
+                                <span className="pill tint-neutral">{topicLabel(q.topic, locale)}</span>
+                                <span className="muted-copy">
+                                  {formatPoints(q.points)} {pm.resultScoreUnit}
+                                </span>
                               </div>
-                            ))}
-                          </dl>
-                        </div>
-                      )}
 
-                      {q.figures.length > 0 && (
-                        <div className="review-figures">
-                          {q.figures.map((fig) => (
-                            <ReviewFigure
-                              key={fig.mediaId}
-                              attemptId={snapshot.attemptId}
-                              mediaId={fig.mediaId}
-                              altText={fig.altText}
-                              position={fig.position}
-                              width={fig.width}
-                              height={fig.height}
-                              fallbackAlt={pm.figureAltFallback(fig.position)}
-                              retryLabel={pm.retrySaveAction}
-                            />
-                          ))}
-                        </div>
-                      )}
+                              <p className="review-qtext" lang="en">{q.originalText}</p>
 
-                      {q.type === "CHOICE" && q.options.length > 0 && (
-                        <ul className="review-options-list">
-                          {q.options.map((opt, idx) => {
-                            const letter = String.fromCharCode(65 + idx);
-                            const isCanonical = opt.id === q.canonicalAnswer;
-                            const isChosen = Boolean(q.answer && "optionId" in q.answer && q.answer.optionId === opt.id);
-                            return (
-                              <li
-                                key={opt.id}
-                                className={`review-option-item${isCanonical ? " is-canonical" : ""}${isChosen ? " is-chosen" : ""}`}
-                              >
-                                <span className="review-option-letter">{letter}</span>
-                                <span className="review-option-content">
-                                  {opt.text && <span>{opt.text}</span>}
-                                  {opt.media && (
+                              {q.translation && (
+                                <p className="review-support-body">{q.translation}</p>
+                              )}
+
+                              {!q.translation && q.glossary.length > 0 && (
+                                <div className="review-support-body">
+                                  <dl>
+                                    {q.glossary.map((item) => (
+                                      <div key={`${item.en}-${item.vi}`}>
+                                        <dt lang="en">{item.en}</dt>
+                                        <dd>{item.vi}</dd>
+                                      </div>
+                                    ))}
+                                  </dl>
+                                </div>
+                              )}
+
+                              {q.figures.length > 0 && (
+                                <div className="review-figures">
+                                  {q.figures.map((fig) => (
                                     <ReviewFigure
+                                      key={fig.mediaId}
                                       attemptId={snapshot.attemptId}
-                                      mediaId={opt.media.mediaId}
-                                      altText={opt.media.altText}
-                                      position={idx + 1}
-                                      width={opt.media.width}
-                                      height={opt.media.height}
-                                      fallbackAlt={pm.optionImageAlt(letter)}
+                                      mediaId={fig.mediaId}
+                                      altText={fig.altText}
+                                      position={fig.position}
+                                      width={fig.width}
+                                      height={fig.height}
+                                      fallbackAlt={pm.figureAltFallback(fig.position)}
                                       retryLabel={pm.retrySaveAction}
                                     />
+                                  ))}
+                                </div>
+                              )}
+
+                              {q.type === "CHOICE" && q.options.length > 0 && (
+                                <ul className="review-options-list">
+                                  {q.options.map((opt, idx) => {
+                                    const letter = String.fromCharCode(65 + idx);
+                                    const isCanonical = opt.id === q.canonicalAnswer;
+                                    const isChosen = Boolean(q.answer && "optionId" in q.answer && q.answer.optionId === opt.id);
+                                    return (
+                                      <li
+                                        key={opt.id}
+                                        className={`review-option-item${isCanonical ? " is-canonical" : ""}${isChosen ? " is-chosen" : ""}`}
+                                      >
+                                        <span className="review-option-letter">{letter}</span>
+                                        <span className="review-option-content">
+                                          {opt.text && <span>{opt.text}</span>}
+                                          {opt.media && (
+                                            <ReviewFigure
+                                              attemptId={snapshot.attemptId}
+                                              mediaId={opt.media.mediaId}
+                                              altText={opt.media.altText}
+                                              position={idx + 1}
+                                              width={opt.media.width}
+                                              height={opt.media.height}
+                                              fallbackAlt={pm.optionImageAlt(letter)}
+                                              retryLabel={pm.retrySaveAction}
+                                            />
+                                          )}
+                                        </span>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+
+                              <div className="review-answers">
+                                <div className={`review-ans review-ans-child${effectiveVerdict !== "CORRECT" ? " is-bad" : ""}`}>
+                                  <span className="review-ans-lbl">{pm.reviewChildAnswerLabel}</span>
+                                  <strong>{childAnswerDisplay}</strong>
+                                </div>
+                                <div className="review-ans review-ans-right">
+                                  <span className="review-ans-lbl">{pm.reviewCorrectAnswerLabel}</span>
+                                  <strong>{canonicalDisplay}</strong>
+                                </div>
+                              </div>
+
+                              <div className="review-grade-tools">
+                                <div
+                                  className="review-seg"
+                                  role="group"
+                                  aria-label={pm.reviewOverrideGroupLabel(q.number)}
+                                >
+                                  <button
+                                    type="button"
+                                    aria-pressed={selectedChoice === "INCORRECT"}
+                                    className={selectedChoice === "INCORRECT" ? "is-wrong" : undefined}
+                                    onClick={() => chooseVerdict("INCORRECT")}
+                                  >
+                                    {pm.reviewMarkWrong}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-pressed={selectedChoice === "CORRECT"}
+                                    className={selectedChoice === "CORRECT" ? "is-correct" : undefined}
+                                    onClick={() => chooseVerdict("CORRECT")}
+                                  >
+                                    {pm.reviewMarkCorrect}
+                                  </button>
+                                </div>
+
+                                {override && (
+                                  <button
+                                    type="button"
+                                    className="button button-line button-sm"
+                                    onClick={() => chooseVerdict(systemChoice)}
+                                  >
+                                    {pm.reviewRestoreSystem}
+                                  </button>
+                                )}
+
+                                <span className="review-system-note">
+                                  {(changedByParent ? pm.reviewChangedSummary : pm.reviewPointsSummary)(
+                                    formatPoints(selectedPoints),
+                                    formatPoints(q.points),
                                   )}
                                 </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
 
-                      <div className="review-answers">
-                        <div className={`review-ans review-ans-child${effectiveVerdict !== "CORRECT" ? " is-bad" : ""}`}>
-                          <span className="review-ans-lbl">{pm.reviewChildAnswerLabel}</span>
-                          <strong>{childAnswerDisplay}</strong>
-                        </div>
-                        <div className="review-ans review-ans-right">
-                          <span className="review-ans-lbl">{pm.reviewCorrectAnswerLabel}</span>
-                          <strong>{canonicalDisplay}</strong>
-                        </div>
-                      </div>
+                                <div className="review-aid-actions">
+                                  {(["EXPLAIN", "SOLUTION"] as AidAction[]).map((action) => {
+                                    const panel = `${action}-${q.questionId}`;
+                                    return (
+                                      <button
+                                        key={action}
+                                        type="button"
+                                        className={`button button-sm ${action === "EXPLAIN" ? "aid-btn-explain" : "aid-btn-solution"}`}
+                                        aria-expanded={Boolean(aidPanels[panel])}
+                                        aria-controls={`aid-${panel}`}
+                                        onClick={() => setAidPanels((prev) => ({ ...prev, [panel]: !prev[panel] }))}
+                                      >
+                                        <Icon name={action === "EXPLAIN" ? "sparkle" : "book"} />
+                                        {action === "EXPLAIN" ? am.explainAction : am.solutionAction}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
 
-                      <div className="review-grade-tools">
-                        <div
-                          className="review-seg"
-                          role="group"
-                          aria-label={pm.reviewOverrideGroupLabel(q.number)}
-                        >
-                          <button
-                            type="button"
-                            aria-pressed={selectedChoice === "INCORRECT"}
-                            className={selectedChoice === "INCORRECT" ? "is-wrong" : undefined}
-                            onClick={() => chooseVerdict("INCORRECT")}
-                          >
-                            {pm.reviewMarkWrong}
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={selectedChoice === "CORRECT"}
-                            className={selectedChoice === "CORRECT" ? "is-correct" : undefined}
-                            onClick={() => chooseVerdict("CORRECT")}
-                          >
-                            {pm.reviewMarkCorrect}
-                          </button>
-                        </div>
+                              {(["SOLUTION", "EXPLAIN"] as AidAction[]).map((action) => {
+                                const panel = `${action}-${q.questionId}`;
+                                return aidPanels[panel] !== undefined && (
+                                  <LearningAidPanel
+                                    key={action}
+                                    id={`aid-${panel}`}
+                                    action={action}
+                                    context={{ attemptId: snapshot.attemptId }}
+                                    questionId={q.questionId}
+                                    number={q.number}
+                                    locale={locale}
+                                    visible={aidPanels[panel]}
+                                    onClose={() => setAidPanels((prev) => ({ ...prev, [panel]: false }))}
+                                  />
+                                );
+                              })}
 
-                        {override && (
-                          <button
-                            type="button"
-                            className="button button-line button-sm"
-                            onClick={() => clearOverride(q.questionId)}
-                          >
-                            {pm.reviewRestoreSystem}
-                          </button>
-                        )}
+                              <div className="review-retry-assign">
+                                <button
+                                  type="button"
+                                  className="button button-ghost button-sm"
+                                  disabled={Boolean(assignBusy[q.questionId])}
+                                  onClick={() => handleAssignRetry(q.questionId)}
+                                >
+                                  {rm.reviewAssignAction}
+                                </button>
+                                <span
+                                  className={assignErrors[q.questionId] ? "field-error" : "review-retry-status"}
+                                  role="status"
+                                >
+                                  {assignErrors[q.questionId]
+                                    ? rm.reviewAssignFailed
+                                    : (q.retryAssignment ? rm.reviewAssigned : "")}
+                                </span>
+                              </div>
 
-                        <span className="review-system-note">
-                          {(changedByParent ? pm.reviewChangedSummary : pm.reviewPointsSummary)(
-                            formatPoints(selectedPoints),
-                            formatPoints(q.points),
-                          )}
-                        </span>
+                              {q.systemVerdict === "BLANK" && override?.verdict === "CORRECT" && (
+                                <div className="review-reason-field">
+                                  <label htmlFor={`reason-${q.questionId}`}>
+                                    {pm.reviewBlankReasonLabel}
+                                  </label>
+                                  <input
+                                    ref={(el) => {
+                                      reasonRefs.current[q.questionId] = el;
+                                    }}
+                                    id={`reason-${q.questionId}`}
+                                    type="text"
+                                    className="input"
+                                    maxLength={240}
+                                    value={override.reason}
+                                    placeholder={pm.reviewBlankReasonPlaceholder}
+                                    aria-invalid={Boolean(reasonError)}
+                                    onChange={(event) => setOverrideReason(q.questionId, event.target.value)}
+                                  />
+                                  {reasonError && (
+                                    <p className="field-error" role="alert">{reasonError}</p>
+                                  )}
+                                </div>
+                              )}
 
-                        <div className="review-aid-actions">
-                          {(["EXPLAIN", "SOLUTION"] as AidAction[]).map((action) => {
-                            const panel = `${action}-${q.questionId}`;
-                            return (
-                              <button
-                                key={action}
-                                type="button"
-                                className={`button button-sm ${action === "EXPLAIN" ? "aid-btn-explain" : "aid-btn-solution"}`}
-                                aria-expanded={Boolean(aidPanels[panel])}
-                                aria-controls={`aid-${panel}`}
-                                onClick={() => setAidPanels((prev) => ({ ...prev, [panel]: !prev[panel] }))}
-                              >
-                                <Icon name={action === "EXPLAIN" ? "sparkle" : "book"} />
-                                {action === "EXPLAIN" ? am.explainAction : am.solutionAction}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                              {snapshot.canManageAcceptedAnswers && q.type === "TEXT" && (
+                                <div className="review-accept-box">
+                                  {!childTextAlreadyAccepted && (
+                                    <div className="review-accept-quick">
+                                      <Icon name="sparkle" />
+                                      <span>
+                                        {pm.reviewAcceptPromptPrefix}
+                                        <strong>{rawChildText}</strong>
+                                        {pm.reviewAcceptPromptSuffix}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="button button-line button-sm"
+                                        disabled={qAcceptedBusy}
+                                        onClick={() => handleAddAcceptedAnswer(q.questionId, rawChildText)}
+                                      >
+                                        {pm.reviewAcceptSaveAction}
+                                      </button>
+                                    </div>
+                                  )}
 
-                      {(["SOLUTION", "EXPLAIN"] as AidAction[]).map((action) => {
-                        const panel = `${action}-${q.questionId}`;
-                        return aidPanels[panel] !== undefined && (
-                          <LearningAidPanel
-                            key={action}
-                            id={`aid-${panel}`}
-                            action={action}
-                            context={{ attemptId: snapshot.attemptId }}
-                            questionId={q.questionId}
-                            number={q.number}
-                            locale={locale}
-                            visible={aidPanels[panel]}
-                            onClose={() => setAidPanels((prev) => ({ ...prev, [panel]: false }))}
-                          />
-                        );
-                      })}
-
-                      <div className="review-retry-assign">
-                        <button
-                          type="button"
-                          className="button button-ghost button-sm"
-                          disabled={Boolean(assignBusy[q.questionId])}
-                          onClick={() => handleAssignRetry(q.questionId)}
-                        >
-                          {rm.reviewAssignAction}
-                        </button>
-                        <span
-                          className={assignErrors[q.questionId] ? "field-error" : "review-retry-status"}
-                          role="status"
-                        >
-                          {assignErrors[q.questionId]
-                            ? rm.reviewAssignFailed
-                            : (q.retryAssignment ? rm.reviewAssigned : "")}
-                        </span>
-                      </div>
-
-                      {q.systemVerdict === "BLANK" && override?.verdict === "CORRECT" && (
-                        <div className="review-reason-field">
-                          <label htmlFor={`reason-${q.questionId}`}>
-                            {pm.reviewBlankReasonLabel}
-                          </label>
-                          <input
-                            ref={(el) => {
-                              reasonRefs.current[q.questionId] = el;
-                            }}
-                            id={`reason-${q.questionId}`}
-                            type="text"
-                            className="input"
-                            maxLength={240}
-                            value={override.reason}
-                            placeholder={pm.reviewBlankReasonPlaceholder}
-                            aria-invalid={Boolean(reasonError)}
-                            onChange={(event) => setOverrideReason(q.questionId, event.target.value)}
-                          />
-                          {reasonError && (
-                            <p className="field-error" role="alert">{reasonError}</p>
-                          )}
-                        </div>
-                      )}
-
-                      {snapshot.canManageAcceptedAnswers && q.type === "TEXT" && (
-                        <div className="review-accept-box">
-                          {!childTextAlreadyAccepted && (
-                            <div className="review-accept-quick">
-                              <Icon name="sparkle" />
-                              <span>
-                                {pm.reviewAcceptPromptPrefix}
-                                <strong>{rawChildText}</strong>
-                                {pm.reviewAcceptPromptSuffix}
-                              </span>
-                              <button
-                                type="button"
-                                className="button button-line button-sm"
-                                disabled={qAcceptedBusy}
-                                onClick={() => handleAddAcceptedAnswer(q.questionId, rawChildText)}
-                              >
-                                {pm.reviewAcceptSaveAction}
-                              </button>
-                            </div>
-                          )}
-
-                          <div className="review-accept-manage">
-                            <span className="review-accept-heading">{pm.reviewAcceptHeading}</span>
-                            {q.acceptedAnswers.length > 0 && (
-                              <ul className="review-accept-list">
-                                {q.acceptedAnswers.map((item) => (
-                                  <li key={item.id} className="review-accept-pill">
-                                    <span>{item.text}</span>
-                                    <button
-                                      type="button"
-                                      className="review-accept-remove"
-                                      disabled={qAcceptedBusy}
-                                      aria-label={`${pm.reviewAcceptRemoveAction} ${item.text}`}
-                                      onClick={() => handleRemoveAcceptedAnswer(q.questionId, item.id)}
+                                  <div className="review-accept-manage">
+                                    <span className="review-accept-heading">{pm.reviewAcceptHeading}</span>
+                                    {q.acceptedAnswers.length > 0 && (
+                                      <ul className="review-accept-list">
+                                        {q.acceptedAnswers.map((item) => (
+                                          <li key={item.id} className="review-accept-pill">
+                                            <span>{item.text}</span>
+                                            <button
+                                              type="button"
+                                              className="review-accept-remove"
+                                              disabled={qAcceptedBusy}
+                                              aria-label={`${pm.reviewAcceptRemoveAction} ${item.text}`}
+                                              onClick={() => handleRemoveAcceptedAnswer(q.questionId, item.id)}
+                                            >
+                                              <Icon name="close" />
+                                            </button>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
+                                    <form
+                                      className="review-accept-form"
+                                      onSubmit={(event) => {
+                                        event.preventDefault();
+                                        handleAddAcceptedAnswer(q.questionId, acceptedInputs[q.questionId] ?? "");
+                                      }}
                                     >
-                                      <Icon name="close" />
-                                    </button>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                            <form
-                              className="review-accept-form"
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                handleAddAcceptedAnswer(q.questionId, acceptedInputs[q.questionId] ?? "");
-                              }}
-                            >
-                              <input
-                                type="text"
-                                className="input review-accept-input"
-                                maxLength={200}
-                                value={acceptedInputs[q.questionId] ?? ""}
-                                placeholder={pm.reviewAcceptPlaceholder}
-                                aria-label={pm.reviewAcceptHeading}
-                                disabled={qAcceptedBusy}
-                                onChange={(event) =>
-                                  setAcceptedInputs((prev) => ({ ...prev, [q.questionId]: event.target.value }))
-                                }
-                              />
-                              <button
-                                type="submit"
-                                className="button button-line button-sm"
-                                disabled={qAcceptedBusy}
-                              >
-                                {pm.reviewAcceptAddAction}
-                              </button>
-                            </form>
-                            {qAcceptedStatus && (
-                              <p
-                                className={qAcceptedStatus.tone === "error" ? "field-error" : "review-accept-status"}
-                                role="status"
-                              >
-                                {qAcceptedStatus.text}
-                              </p>
-                            )}
+                                      <input
+                                        type="text"
+                                        className="input review-accept-input"
+                                        maxLength={200}
+                                        value={acceptedInputs[q.questionId] ?? ""}
+                                        placeholder={pm.reviewAcceptPlaceholder}
+                                        aria-label={pm.reviewAcceptHeading}
+                                        disabled={qAcceptedBusy}
+                                        onChange={(event) =>
+                                          setAcceptedInputs((prev) => ({ ...prev, [q.questionId]: event.target.value }))
+                                        }
+                                      />
+                                      <button
+                                        type="submit"
+                                        className="button button-line button-sm"
+                                        disabled={qAcceptedBusy}
+                                      >
+                                        {pm.reviewAcceptAddAction}
+                                      </button>
+                                    </form>
+                                    {qAcceptedStatus && (
+                                      <p
+                                        className={qAcceptedStatus.tone === "error" ? "field-error" : "review-accept-status"}
+                                        role="status"
+                                      >
+                                        {qAcceptedStatus.text}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </div>
                       )}
-                    </div>
-                  )}
-                </article>
+                    </article>
+                  </div>
+                </div>
               );
             })
           )}
@@ -1103,7 +1145,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
           <div className="card review-score-card">
             <div className="review-score-label" id="review-score-label">{scoreLabel}</div>
             <div className="review-big-score">
-              <span className="review-big-num" id="review-score">{formatCents(preview.effectiveCents)}</span>
+              <span className={`review-big-num${shown.flash.score ? " is-flash" : ""}`} id="review-score">{formatCents(shown.effectiveCents)}</span>
               <span className="review-big-max">/ {formatPoints(snapshot.maxPoints)}</span>
               {deltaText && (
                 <span className="pill tint-sky review-delta-pill">{deltaText}</span>
@@ -1119,13 +1161,16 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
 
             <h2 className="review-topics-heading">{pm.reviewTopicsHeading}</h2>
             <div className="review-topics">
-              {preview.topics.map((topic) => {
+              {shown.topics.map((topic) => {
                 const ratio = topic.totalCount > 0 ? topic.correctCount / topic.totalCount : 0;
                 const barTone = ratio >= 0.8
                   ? "is-green"
                   : (ratio >= 0.6 ? "is-yellow" : "is-red");
                 return (
-                  <div key={topic.topic} className="review-topic-row">
+                  <div
+                    key={topic.topic}
+                    className={`review-topic-row${shown.flash.topics?.includes(topic.topic) ? " is-flash" : ""}`}
+                  >
                     <span>{topicLabel(topic.topic, locale)}</span>
                     <strong>{topic.correctCount}/{topic.totalCount}</strong>
                     <div className={`review-topic-bar ${barTone}`} aria-hidden="true">
