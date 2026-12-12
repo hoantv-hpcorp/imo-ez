@@ -984,35 +984,32 @@ export function assignRetryQuestion(
 }
 
 /** Every published note still shown on a learner's Home, newest first (FR-23, FR-25). */
-export function listLearnerHomeNotes(
-  account: VerifiedAccount,
-  learnerParam: string,
+export async function listHomeNotesInTransaction(
+  tx: Prisma.TransactionClient,
+  familyId: string,
+  learnerId: string,
 ): Promise<HomeNote[]> {
-  const learnerId = resourceId(learnerParam);
-  return withAccountTransaction(account, async (tx) => {
-    const member = await requireMembership(tx, account.id);
-    const rows = await tx.parentNote.findMany({
-      where: { familyId: member.familyId, learnerId, hiddenFromHomeAt: null },
-      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        text: true,
-        publishedAt: true,
-        attempt: {
-          select: {
-            paper: { select: { competitionCode: true } },
-            paperVersion: { select: { grade: true, round: true, title: true, number: true } },
-          },
+  const rows = await tx.parentNote.findMany({
+    where: { familyId, learnerId, hiddenFromHomeAt: null },
+    orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      text: true,
+      publishedAt: true,
+      attempt: {
+        select: {
+          paper: { select: { competitionCode: true } },
+          paperVersion: { select: { grade: true, round: true, title: true, number: true } },
         },
       },
-    });
-    return rows.map((row) => ({
-      noteId: row.id,
-      text: row.text,
-      publishedAt: row.publishedAt.toISOString(),
-      paper: { competitionCode: row.attempt.paper.competitionCode, ...row.attempt.paperVersion },
-    }));
+    },
   });
+  return rows.map((row) => ({
+    noteId: row.id,
+    text: row.text,
+    publishedAt: row.publishedAt.toISOString(),
+    paper: { competitionCode: row.attempt.paper.competitionCode, ...row.attempt.paperVersion },
+  }));
 }
 
 /** Remove a note from the learner's Home. The note stays in the parent's review. */

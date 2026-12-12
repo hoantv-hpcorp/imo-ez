@@ -1,4 +1,5 @@
 import type { Locale } from "./messages";
+import type { BadgeCode } from "./reward-rules";
 
 /**
  * Mock Exam, the Practice elapsed-time display and foreground activity timers are enabled in P6.
@@ -189,8 +190,7 @@ export type AttemptResultTopicHighlight = {
 };
 
 export type AttemptResultBadge = {
-  code: string;
-  name: string;
+  code: BadgeCode;
 };
 
 export type AttemptResult = {

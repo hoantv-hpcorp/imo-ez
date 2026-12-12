@@ -2,36 +2,41 @@ import { notFound, redirect } from "next/navigation";
 import { ChildPage, type ChildSection } from "@/components/learning-shell";
 import { ApiProblem } from "@/lib/app-api";
 import { getLearnerCatalog } from "@/lib/catalog";
-import type { HomeNote, LearnerCatalog } from "@/lib/paper-types";
+import { getLearnerGarden, getLearnerHome } from "@/lib/home";
+import type { LearnerGarden, LearnerHome } from "@/lib/home-types";
+import type { LearnerCatalog } from "@/lib/paper-types";
 import { countDueRetryItems } from "@/lib/retry";
-import { listLearnerHomeNotes } from "@/lib/review";
 import { getVerifiedAccount } from "@/lib/supabase";
 import { isUiPreviewEnabled } from "@/lib/ui-preview";
 
 const sections: readonly ChildSection[] = ["papers", "retry", "vocabulary", "garden"];
 
-export default async function LearnerPage({ params }: {
+export default async function LearnerPage({ params, searchParams }: {
   params: Promise<{ learnerId: string; section?: string[] }>;
+  searchParams: Promise<{ paper?: string | string[] }>;
 }) {
   const { learnerId, section } = await params;
+  const { paper } = await searchParams;
   const active = section ? sections.find((name) => name === section[0]) : "home";
   if (!active || (section && section.length !== 1)) notFound();
 
   let initialCatalog: LearnerCatalog | undefined;
-  let notes: HomeNote[] = [];
+  let home: LearnerHome | undefined;
+  let garden: LearnerGarden | undefined;
   let retryDueCount = 0;
   if (!isUiPreviewEnabled()) {
     const account = await getVerifiedAccount();
     if (!account) redirect("/login");
     try {
-      if (active === "papers" || active === "home") {
+      if (active === "papers") {
         initialCatalog = await getLearnerCatalog(
           account,
           learnerId,
           new URLSearchParams({ completion: "ALL" }),
         );
       }
-      if (active === "home") notes = await listLearnerHomeNotes(account, learnerId);
+      if (active === "home") home = await getLearnerHome(account, learnerId);
+      if (active === "garden") garden = await getLearnerGarden(account, learnerId);
       retryDueCount = await countDueRetryItems(account, learnerId);
     } catch (error) {
       if (error instanceof ApiProblem) {
@@ -43,6 +48,6 @@ export default async function LearnerPage({ params }: {
     }
   }
 
-  return <ChildPage learnerId={learnerId} section={active} initialCatalog={initialCatalog} notes={notes}
-    retryDueCount={retryDueCount} />;
+  return <ChildPage learnerId={learnerId} section={active} initialCatalog={initialCatalog} home={home} garden={garden}
+    startPaperId={typeof paper === "string" ? paper : undefined} retryDueCount={retryDueCount} />;
 }

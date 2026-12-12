@@ -45,11 +45,6 @@ export const paperMessages = {
     paperJustLocked: "Đề này vừa tạm khóa nên chưa thể bắt đầu lượt mới.",
     homeResumeTitle: "Đề con đang làm dở",
     homePapersTitle: "Luyện đề theo lớp của con",
-    homePapersBody: (total: number, grade: number) =>
-      total > 0
-        ? `Danh mục lớp ${grade} hiện có ${total} đề để con bắt đầu luyện tập.`
-        : `Chưa có đề thi cho lớp ${grade}.`,
-    openPapersAction: "Xem danh sách đề",
     attemptNotFound: "Không tìm thấy bài làm",
     attemptSubmittedTitle: "Bài làm đã được nộp",
     attemptSubmittedBody: "Bài làm này đã hoàn tất và không thể chỉnh sửa thêm.",
@@ -237,11 +232,6 @@ export const paperMessages = {
     paperJustLocked: "This paper was just locked and cannot start a new attempt.",
     homeResumeTitle: "Continue your unfinished paper",
     homePapersTitle: "Practise papers for your grade",
-    homePapersBody: (total: number, grade: number) =>
-      total > 0
-        ? `Grade ${grade} currently has ${total} ${total === 1 ? "paper" : "papers"} ready to practise.`
-        : `No papers available for Grade ${grade} yet.`,
-    openPapersAction: "Browse papers",
     attemptNotFound: "Attempt not found",
     attemptSubmittedTitle: "Attempt already submitted",
     attemptSubmittedBody: "This attempt has been finalized and can no longer be edited.",

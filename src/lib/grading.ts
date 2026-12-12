@@ -16,6 +16,8 @@ import { requireMembership } from "./family";
 import { addAutomaticRetrySources, countAttemptRetryEntries } from "./retry-queue";
 import { resourceId } from "./family-commands";
 import { fulfillPaperAssignment } from "./paper-assignments";
+import { computeAttemptStars } from "./reward-rules";
+import { loadLearnerRewards } from "./rewards";
 import type {
   AttemptResult,
   AttemptResultQuestion,
@@ -44,14 +46,6 @@ export function centsToString(cents: bigint): string {
 
 export function normalizeFreeText(raw: string): string {
   return raw.trim().normalize("NFC").toLowerCase();
-}
-
-export function computeAttemptStars(systemPointsCents: bigint, maxPointsCents: bigint): 1 | 2 | 3 {
-  if (maxPointsCents > 0n) {
-    if (systemPointsCents >= maxPointsCents) return 3;
-    if (systemPointsCents * 100n >= maxPointsCents * 80n) return 2;
-  }
-  return 1;
 }
 
 export type GradeableQuestion = {
@@ -520,7 +514,10 @@ export function getAttemptResult(
       bestTopic,
       starsEarned: computeAttemptStars(systemPointsCents, maxPointsCents),
       retryAddedCount: await countAttemptRetryEntries(tx, member.familyId, attempt.id),
-      earnedBadges: [],
+      // Badges this submission was the first to earn.
+      earnedBadges: (await loadLearnerRewards(tx, member.familyId, attempt.learner.id, await databaseNow(tx)))
+        .badges.filter((badge) => badge.attemptId === attempt.id)
+        .map((badge) => ({ code: badge.code })),
       outcomes,
       reviewUrl: `/parent/review/${attempt.id}`,
       homeUrl: `/learn/${attempt.learner.id}`,
