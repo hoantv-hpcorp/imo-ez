@@ -188,9 +188,9 @@ export function ChildPage({
   if (!learner) return <SectionUnavailable />;
   const paperSection = section === "home" || section === "papers";
   const showPaper = paperSection && learner.id === "na";
-  const openPaper = initialCatalog?.groups
+  const openPapers = initialCatalog?.groups
     .flatMap((group) => group.papers)
-    .find((card) => card.openAttempt !== null);
+    .flatMap((card) => card.openAttempt ? [{ card, open: card.openAttempt }] : []) ?? [];
 
   return (
     <WorkspaceShell mode="child" learner={learner} active={section} retryDueCount={retryDueCount}>
@@ -210,23 +210,33 @@ export function ChildPage({
           <RetryPractice key={learner.id} learnerId={learner.id} locale={locale} title={m.reviewTogether} />
         ) : section === "home" ? (
           <>
-          {openPaper && openPaper.openAttempt ? (
-            <section className="paper-preview card" aria-labelledby="resume-paper-title">
-              <span className="paper-icon tint-sky"><Icon name="book" /></span>
-              <div className="home-paper-copy">
-                <span className="pill tint-sky">
-                  {pm.inProgressStatus(openPaper.openAttempt.answeredCount, openPaper.questionCount)}
-                </span>
-                <h2 id="resume-paper-title">{formatPaperTitle(openPaper, locale)}</h2>
-              </div>
-              <div className="paper-actions">
-                <Link className="button button-primary" href={`/attempts/${openPaper.openAttempt.attemptId}`}>
-                  {pm.resumeAction}<Icon name="right" />
-                </Link>
-                <Link className="button button-line" href={`/learn/${learner.id}/papers`}>
+          {openPapers.length > 0 ? (
+            <section aria-labelledby="home-resume-title">
+              <div className="home-resume-head">
+                <h2 id="home-resume-title">{pm.homeResumeTitle}</h2>
+                <Link className="button button-line button-sm" href={`/learn/${learner.id}/papers`}>
                   {pm.openPapersAction}
                 </Link>
               </div>
+              <ul className="home-resume-list">
+                {openPapers.map(({ card, open }) => (
+                  <li key={open.attemptId} className="paper-preview card">
+                    <span className="paper-icon tint-sky"><Icon name="book" /></span>
+                    <div className="home-paper-copy">
+                      <span className="pill tint-sky">
+                        {pm.inProgressStatus(open.answeredCount, card.questionCount)}
+                      </span>
+                      <h3 id={`resume-paper-${open.attemptId}`}>{formatPaperTitle(card, locale)}</h3>
+                    </div>
+                    <div className="paper-actions">
+                      <Link className="button button-primary" href={`/attempts/${open.attemptId}`}
+                        aria-describedby={`resume-paper-${open.attemptId}`}>
+                        {pm.resumeAction}<Icon name="right" />
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </section>
           ) : (
             <section className="paper-preview card" aria-labelledby="home-papers-title">
