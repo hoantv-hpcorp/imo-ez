@@ -11,6 +11,7 @@ const paths = {
   flag: <path d="M5 21V4h11l-2 4 2 4H5" />,
   star: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
   trophy: <><path d="M5 6H2.8v1.7c0 2 1.4 3.6 3.5 3.9M19 6h2.2v1.7c0 2-1.4 3.6-3.5 3.9" strokeWidth="1.6" /><path fill="currentColor" fillRule="evenodd" stroke="none" d="M5.2 3.8h13.6v4c0 3.9-2.4 6.8-5.8 7.6v3h2.2a1.8 1.8 0 0 1 1.8 1.8H7a1.8 1.8 0 0 1 1.8-1.8H11v-3.4c-3.4-.8-5.8-3.7-5.8-7.6v-4ZM12 5.7l1 2.1 2.3.3-1.7 1.6.4 2.3-2-1.1-2 1.1.4-2.3-1.7-1.6 2.3-.3 1-2.1Z" /></>,
+  trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   left: <path d="m15 5-7 7 7 7" />,
   right: <path d="m9 5 7 7-7 7" />,

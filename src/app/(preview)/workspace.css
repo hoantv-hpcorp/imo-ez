@@ -1577,11 +1577,19 @@
 .retry-done h2 { font-size: 22px; }
 .retry-done p { margin-top: 8px; }
 
-.home-note { display: flex; gap: 14px; align-items: flex-start; margin-top: 22px; padding: 16px; border-radius: 18px; background: var(--plum-tint); }
+.home-notes { margin-top: 22px; }
+.home-notes > h2 { font-size: 18px; margin-bottom: 12px; }
+.home-notes ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.home-note { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 18px; background: var(--plum-tint); }
 .home-note-icon { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--plum-deep); color: #fff; }
 .home-note-icon .icon { width: 20px; height: 20px; }
-.home-note h2 { font-size: 13px; font-weight: 700; color: var(--plum-deep); }
+.home-note-copy { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.home-note h3 { font-size: 13px; font-weight: 700; color: var(--plum-deep); }
 .home-note p { margin-top: 2px; font-size: 14px; color: var(--plum-deep); white-space: pre-line; }
+.home-note-delete { display: grid; place-items: center; flex: none; width: var(--touch-size); height: var(--touch-size); border: 0; border-radius: 12px; background: transparent; color: var(--plum-deep); cursor: pointer; }
+.home-note-delete:hover:not(:disabled) { background: var(--card); }
+.home-note-delete:disabled { opacity: .5; cursor: default; }
+.home-note-delete .icon { width: 20px; height: 20px; }
 
 @media (max-width: 640px) {
   .retry-options { grid-template-columns: 1fr; }

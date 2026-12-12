@@ -700,6 +700,7 @@ model ParentNote {
   authorAccountId String   @map("author_account_id") @db.Uuid
   text            String
   publishedAt     DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
+  hiddenFromHomeAt DateTime? @map("hidden_from_home_at") @db.Timestamptz(6)
   family          Family   @relation(fields: [familyId], references: [id], onDelete: Restrict)
   learner         Learner  @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
   attempt         Attempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)

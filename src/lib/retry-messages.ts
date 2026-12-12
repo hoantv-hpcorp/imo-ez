@@ -47,6 +47,8 @@ export const retryMessages = {
     noteFailed: "Chưa lưu được lời nhắn. Thử lại nhé.",
     noteCount: (count: number) => `${count}/240`,
     homeNoteHeading: "Lời nhắn của bố mẹ",
+    homeNoteDelete: "Xóa lời nhắn",
+    homeNoteDeleteFailed: "Chưa xóa được lời nhắn. Thử lại nhé.",
   },
   en: {
     progress: (current: number, total: number) => `Question ${current} of ${total}`,
@@ -93,6 +95,8 @@ export const retryMessages = {
     noteSaved: "Note saved. Your child will see it on Home.",
     noteFailed: "Couldn’t save the note. Please try again.",
     noteCount: (count: number) => `${count}/240`,
-    homeNoteHeading: "Note from your parent",
+    homeNoteHeading: "Notes from your parent",
+    homeNoteDelete: "Delete note",
+    homeNoteDeleteFailed: "Couldn’t delete the note. Please try again.",
   },
 } satisfies Record<Locale, Record<string, unknown>>;

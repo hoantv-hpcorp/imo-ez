@@ -114,6 +114,7 @@ async function verify() {
                  and row_security_active('imo_private.retry_session_items'::regclass)
                  and row_security_active('imo_private.retry_responses'::regclass) as retry_rls,
                has_table_privilege('imo_private.parent_notes', 'UPDATE, DELETE') as can_edit_notes,
+               has_column_privilege('imo_private.parent_notes', 'text', 'UPDATE') as can_rewrite_notes,
                has_table_privilege('imo_private.retry_responses', 'UPDATE, DELETE') as can_edit_responses,
                has_table_privilege('imo_private.retry_items', 'DELETE') as can_delete_items,
                has_column_privilege('imo_private.retry_items', 'learner_id', 'UPDATE') as can_move_items,
@@ -122,6 +123,7 @@ async function verify() {
       assert.deepEqual(retryAccess, {
         retry_rls: true,
         can_edit_notes: false,
+        can_rewrite_notes: false,
         can_edit_responses: false,
         can_delete_items: false,
         can_move_items: false,
