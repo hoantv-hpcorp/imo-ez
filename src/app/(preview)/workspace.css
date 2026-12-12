@@ -188,9 +188,12 @@
 .workspace-heading p { color: var(--muted); margin-top: 6px; }
 .workspace-heading h1 { margin-top: 8px; font-size: clamp(25px, 4vw, 32px); overflow-wrap: anywhere; }
 .paper-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 22px; }
-.paper-preview h2 { margin-top: 8px; font-size: 20px; }
+.paper-preview h2, .paper-preview h3 { margin-top: 8px; font-size: 20px; }
 .home-paper-copy { flex: 1 1 240px; min-width: 0; }
-.home-paper-copy h2 { margin-top: 4px; }
+.home-paper-copy h2, .home-paper-copy h3 { margin-top: 4px; }
+.home-resume-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.home-resume-head h2 { font-size: 18px; }
+.home-resume-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .muted-copy { margin-top: 6px; color: var(--muted); font-size: 14px; }
 .paper-icon { display: grid; place-items: center; width: 58px; height: 58px; border-radius: var(--radius); flex: none; }
 .paper-icon .icon { width: 27px; height: 27px; }
