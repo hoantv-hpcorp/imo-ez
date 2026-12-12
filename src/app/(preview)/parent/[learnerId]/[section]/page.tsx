@@ -16,7 +16,6 @@ export default async function ParentLearnerPage({ params, searchParams }: {
   if (section !== "history" && section !== "overview") notFound();
   const { status } = await searchParams;
   const historyStatus = section === "history" ? (statusByQuery[status ?? ""] ?? "ALL") : "ALL";
-  const active = section === "history" && historyStatus === "PENDING_REVIEW" ? "pending" : section;
 
   let initialDashboard: LearnerDashboard | null = null;
   let initialHistory: LearnerHistory | null = null;
@@ -34,6 +33,6 @@ export default async function ParentLearnerPage({ params, searchParams }: {
     }
   }
 
-  return <ParentPage learnerId={learnerId} section={active} historyStatus={historyStatus}
+  return <ParentPage learnerId={learnerId} section={section} historyStatus={historyStatus}
     initialDashboard={initialDashboard} initialHistory={initialHistory} />;
 }

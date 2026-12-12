@@ -663,7 +663,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
   ].filter(Boolean);
 
   return (
-    <WorkspaceShell mode="parent" learner={shellLearner} active="pending">
+    <WorkspaceShell mode="parent" learner={shellLearner} active="history">
       <div className="review-topbar">
         <Link
           href={snapshot.resultUrl}

@@ -36,7 +36,7 @@ const childSections = {
 } as const;
 
 export type ChildSection = keyof typeof childSections;
-export type ParentSection = "overview" | "pending" | "history" | "settings";
+export type ParentSection = "overview" | "history" | "settings";
 
 export function SectionUnavailable({ attempt = false }: { attempt?: boolean }) {
   const { locale, m, live } = usePreview();
@@ -123,9 +123,8 @@ export function WorkspaceShell({ mode, learner, active, children, retryDueCount 
       badge: key === "retry" && retryDueCount > 0 ? retryDueCount : undefined }))
     : [
       { key: "overview", label: m.overview, icon: "chart", href: `${baseParent}/overview` },
-      { key: "pending", label: m.pendingReview, icon: "eye", href: `${baseParent}/history?status=pending`,
+      { key: "history", label: m.history, icon: "clock", href: `${baseParent}/history`,
         badge: pendingReviewCount > 0 ? pendingReviewCount : undefined },
-      { key: "history", label: m.history, icon: "clock", href: `${baseParent}/history` },
       { key: "settings", label: m.settings, icon: "settings", href: settingsHref },
     ];
   const subtitle = child ? m.childArea : m.parentArea;
@@ -288,7 +287,6 @@ export function ParentPage({ learnerId, section, settingsPanel, historyStatus = 
     </div></main>;
   }
   if (!learner) return <SectionUnavailable />;
-  const heading = section === "pending" ? m.pendingReview : m[section];
   const accountSummary = account
     ? (account.displayName ? `${account.displayName} · ${account.email}` : account.email)
     : `${m.sampleParent} · me.na@example.com`;
@@ -311,7 +309,7 @@ export function ParentPage({ learnerId, section, settingsPanel, historyStatus = 
   return (
     <WorkspaceShell mode="parent" learner={learner} active={section}>
       <div className="workspace-heading">
-        <h1>{heading}</h1>
+        <h1>{m[section]}</h1>
         <p>{section === "settings" ? accountSummary : `${learner.name} · ${m.grade} ${learner.grade}`}</p>
       </div>
       {section === "settings" ? (
