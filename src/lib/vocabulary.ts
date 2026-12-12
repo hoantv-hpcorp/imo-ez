@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { ApiProblem } from "./app-api";
-import { databaseNow } from "./attempts";
+import { databaseNow, isRecord, parseSupport } from "./attempts";
 import { withAccountTransaction } from "./database";
 import { requireMembership } from "./family";
 import { familyCommand, resourceId } from "./family-commands";
@@ -93,6 +93,56 @@ function resumableDeck(decks: DeckRow[]): DeckRow | null {
 export async function startedDeckInTransaction(tx: Prisma.TransactionClient, familyId: string, learnerId: string) {
   const deck = resumableDeck(await loadDecks(tx, familyId, learnerId));
   return deck ? summaryOf(deck) : null;
+}
+
+const suggestedTermCount = 2;
+
+/** A reviewed term as a whole word or phrase, allowing its plain plural. */
+function termPattern(term: string) {
+  const escaped = term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?:es|s)?(?![\\p{L}\\p{N}])`, "iu");
+}
+
+/**
+ * The deck whose terms, not yet remembered, appear most in the questions the child opened VI on
+ * since `since` (OQ-09). Returns up to two of those terms, or `null` when no reveal matches.
+ */
+export async function revealedDeckInTransaction(
+  tx: Prisma.TransactionClient,
+  familyId: string,
+  learnerId: string,
+  since: string,
+) {
+  const views = await tx.translationView.findMany({
+    where: { familyId, learnerId, studyDate: { gte: studyDateValue(since) } },
+    select: { questionVersionId: true, questionVersion: { select: { content: true } } },
+  });
+  if (!views.length) return null;
+
+  const texts = [...new Map(views.map((view) => {
+    const content = isRecord(view.questionVersion.content) ? view.questionVersion.content : {};
+    const support = parseSupport(content.support);
+    const words = support?.type === "vocabulary" ? support.items.map((item) => item.en) : [];
+    const text = [content.originalText, ...words].filter((part) => typeof part === "string").join("\n");
+    return [view.questionVersionId, text];
+  })).values()];
+
+  const matches = (await loadDecks(tx, familyId, learnerId)).map((deck) => {
+    const terms = deck.cards
+      .filter((card) => card.progress[0]?.state !== "REMEMBERED")
+      .map((card) => {
+        const pattern = termPattern(card.term);
+        return { term: card.term, hits: texts.filter((text) => pattern.test(text)).length };
+      })
+      .filter((card) => card.hits > 0)
+      .sort((a, b) => b.hits - a.hits);
+    return { deck, terms, hits: terms.reduce((total, card) => total + card.hits, 0) };
+  });
+  // Decks arrive in publication order, so a tie keeps the earlier deck.
+  const best = matches.filter((match) => match.hits > 0).sort((a, b) => b.hits - a.hits)[0];
+  return best
+    ? { deck: summaryOf(best.deck), terms: best.terms.slice(0, suggestedTermCount).map((card) => card.term) }
+    : null;
 }
 
 /** Progress toward **Thuộc từ**: every card of the deck has been marked remembered at least once. */

@@ -214,7 +214,7 @@ function RecommendationCard({ item, learnerId, locale }: {
       <Link className="home-rec" href={`/learn/${learnerId}/vocabulary?deck=${deck.deckId}`}>
         <span className="home-rec-pills"><span className="pill tint-plum">{hm.vocabularyTag}</span></span>
         <h3><span aria-hidden="true">{deck.emoji} </span>{deck.title[locale]}</h3>
-        <p>{hm.vocabularyBody}</p>
+        <p>{item.revealedTerms.length > 0 ? hm.vocabularyRevealedBody(item.revealedTerms) : hm.vocabularyBody}</p>
         <span className="home-rec-meta">
           <span><Icon name="words" />{hm.vocabularyProgress(deck.rememberedCount, deck.totalCount)}</span>
         </span>

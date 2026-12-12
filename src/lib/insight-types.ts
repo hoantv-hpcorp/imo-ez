@@ -151,6 +151,7 @@ export type CalendarDay = {
 export type RetryTarget = { attemptId: string; questionId: string };
 
 export type Recommendation =
+  | { kind: "VOCABULARY"; deckId: string; terms: string[] }
   | {
     kind: "TOPIC_RETRY";
     topic: string;

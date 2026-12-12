@@ -113,3 +113,6 @@
   .login-pane { place-items: start center; }
   .login-screen:has(> .language-switch) .login-pane { padding-block: 32px; }
 }
+
+.login-privacy { margin-top: 12px; text-align: center; font-size: 13px; }
+.login-privacy a { display: inline-block; min-height: 46px; padding: 12px; color: var(--muted); text-decoration: underline; }

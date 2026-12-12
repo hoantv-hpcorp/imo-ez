@@ -11,7 +11,7 @@ import { listHomeNotesInTransaction } from "./review";
 import { addDays, goalOn, mondayOf, weekStreak } from "./reward-rules";
 import { loadLearnerRewards } from "./rewards";
 import type { VerifiedAccount } from "./supabase";
-import { startedDeckInTransaction } from "./vocabulary";
+import { revealedDeckInTransaction, startedDeckInTransaction } from "./vocabulary";
 
 async function requireLearner(tx: Prisma.TransactionClient, familyId: string, learnerId: string) {
   const learner = await tx.learner.findFirst({ where: { id: learnerId, familyId }, select: { id: true, grade: true } });
@@ -170,12 +170,14 @@ export function getLearnerHome(account: VerifiedAccount, learnerParam: string): 
       where: { familyId, learnerId, status: "ACTIVE", dueAt: { lte: now } },
     });
     const papers = await paperSuggestions(tx, familyId, learner);
-    const deck = await startedDeckInTransaction(tx, familyId, learnerId);
+    // A deck matching recent VI reveals takes the single vocabulary slot ahead of the started deck.
+    const revealed = await revealedDeckInTransaction(tx, familyId, learnerId, addDays(today, -29));
+    const deck = revealed?.deck ?? await startedDeckInTransaction(tx, familyId, learnerId);
     // Due retry, then assigned paper, then started vocabulary deck, then unstarted paper (OQ-09).
     const recommendations: HomeRecommendation[] = [
       ...(dueCount > 0 ? [{ kind: "RETRY" as const, dueCount }] : []),
       ...papers.filter((item) => item.kind === "ASSIGNED_PAPER"),
-      ...(deck ? [{ kind: "VOCABULARY" as const, deck }] : []),
+      ...(deck ? [{ kind: "VOCABULARY" as const, deck, revealedTerms: revealed?.terms ?? [] }] : []),
       ...papers.filter((item) => item.kind === "NEW_PAPER"),
     ];
 
@@ -194,6 +196,24 @@ export function getLearnerHome(account: VerifiedAccount, learnerParam: string): 
       resume: await resumeList(tx, familyId, learnerId),
       notes: await listHomeNotesInTransaction(tx, familyId, learnerId),
     };
+  });
+}
+
+/** This week's study days and the star total for each learner card on the picker. */
+export function getFamilyProgress(account: VerifiedAccount) {
+  return withAccountTransaction(account, async (tx) => {
+    const { familyId } = await requireMembership(tx, account.id);
+    const now = await databaseNow(tx);
+    const progress: Record<string, { studyDays: number; stars: number }> = {};
+    for (const { id } of await tx.learner.findMany({ where: { familyId }, select: { id: true } })) {
+      const rewards = await loadLearnerRewards(tx, familyId, id, now);
+      const monday = mondayOf(rewards.today);
+      progress[id] = {
+        studyDays: rewards.studyDays.filter((day) => day.date >= monday).length,
+        stars: rewards.stars,
+      };
+    }
+    return progress;
   });
 }
 

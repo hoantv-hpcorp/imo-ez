@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { authMessages } from "@/lib/auth-messages";
 import { ClientApiError, mutate, readApi, recoverFamilyAccess } from "@/lib/client-api";
 import type { LearnerSummary } from "@/lib/learner-input";
+import { privacyMessages } from "@/lib/privacy-messages";
 import { settingsMessages } from "@/lib/settings-messages";
 import type { HistoryDeletionStatus } from "@/lib/settings-types";
 import { useSignOut } from "./family-setup";
@@ -164,6 +166,13 @@ export function SettingsData({ learner }: { learner: Learner }) {
             <button type="button" className="button button-sm settings-danger" onClick={() => open("profile")}>{text.deleteOpen}</button>
           </div>
         </>}
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <strong>{privacyMessages[locale].title}</strong>
+            <span>{privacyMessages[locale].summary}</span>
+          </div>
+          <Link className="button button-line button-sm" href="/privacy">{privacyMessages[locale].open}</Link>
+        </div>
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>{auth.signOut}</strong>

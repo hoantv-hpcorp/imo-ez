@@ -26,6 +26,7 @@ import type {
 import type { SystemVerdictValue } from "./paper-types";
 import { studyDateOf, studyDateText, studyDateValue } from "./study-day";
 import type { VerifiedAccount } from "./supabase";
+import { revealedDeckInTransaction } from "./vocabulary";
 
 /** Dashboard rules from OQ-12. */
 const windowDays = 30;
@@ -592,6 +593,10 @@ export function getLearnerDashboard(account: VerifiedAccount, learnerParam: stri
       topics,
       attemptedPaperIds: new Set(all.map((row) => row.paperId)),
     });
+    const revealed = await revealedDeckInTransaction(tx, familyId, learnerId, windowStart);
+    if (revealed) {
+      recommendations.push({ kind: "VOCABULARY", deckId: revealed.deck.deckId, terms: revealed.terms });
+    }
 
     return {
       learnerId,
