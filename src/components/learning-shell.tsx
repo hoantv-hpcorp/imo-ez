@@ -137,7 +137,8 @@ export function WorkspaceShell({ mode, learner, active, children, retryDueCount 
         <nav className="workspace-nav" aria-label={subtitle}>
           {items.map((item) => <Link key={item.key} className="workspace-nav-link" href={item.href}
             aria-current={active === item.key ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span>
-            {item.badge !== undefined && <span className="nav-badge" aria-label={child ? retryMessages[locale].dueBadge(item.badge) : insightMessages[locale].pendingBadge(item.badge)}>{item.badge}</span>}</Link>)}
+            {item.badge !== undefined && <span className="nav-badge" aria-label={child ? retryMessages[locale].dueBadge(item.badge) : insightMessages[locale].pendingBadge(item.badge)}
+              title={child ? undefined : insightMessages[locale].pendingBadge(item.badge)}>{item.badge}</span>}</Link>)}
         </nav>
         <div className="workspace-profile">
           <Link className="button button-line switch-mode" href={child ? `${baseParent}/overview` : baseChild}>
