@@ -5,12 +5,12 @@ import { renderEmail, type EmailInput } from "./email-messages";
 import { emailConfig, sendEmail, type EmailConfig } from "./email-provider";
 
 const batchSize = 20;
-// Stays under the provider's default of ten requests a second.
-const sendSpacingMs = 120;
+// Each send signs in to Gmail, so keep the batch unhurried.
+const sendSpacingMs = 500;
 
 type Outcome = "SENT" | "RETRY" | "FAILED" | "CANCELLED";
 
-/** Claim, recheck, send and record one email. The provider call runs outside any transaction. */
+/** Claim, recheck, send and record one email. The SMTP session runs outside any transaction. */
 async function deliverNext(config: EmailConfig, invitationId: string | null): Promise<Outcome | null> {
   const [{ id }] = await withWorkerTransaction((tx) => tx.$queryRaw<{ id: string | null }[]>`
     select imo_private.claim_email_delivery(${invitationId}::uuid) as id
@@ -23,7 +23,7 @@ async function deliverNext(config: EmailConfig, invitationId: string | null): Pr
   `);
 
   const result = input
-    ? await sendEmail(config, input.to, renderEmail(input, config.origin), `imo-email/${id}`)
+    ? await sendEmail(config, input.to, renderEmail(input, config.origin), id)
     : null;
   const outcome: Outcome = result?.outcome ?? "CANCELLED";
   await withWorkerTransaction(async (tx) => {

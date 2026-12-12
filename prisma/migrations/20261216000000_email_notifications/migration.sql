@@ -147,8 +147,9 @@ BEGIN
 END
 $$;
 
--- Lease the next due email, or the one for a given invitation. Deliveries that can no longer be
--- retried safely fail first: the provider remembers an idempotency key for 24 hours.
+-- Lease the next due email, or the one for a given invitation. A send whose lease ran out may or
+-- may not have reached the mail server, so it fails instead of being sent twice. So does an email
+-- that has waited more than 24 hours.
 CREATE FUNCTION imo_private.claim_email_delivery(only_invitation uuid)
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -159,11 +160,11 @@ DECLARE
 BEGIN
     WITH expired AS (
         UPDATE imo_private.email_deliveries d
-        SET status = 'FAILED', finished_at = instant, lease_until = NULL, last_error = 'EXPIRED'
-        WHERE (d.status = 'QUEUED' OR (d.status = 'SENDING' AND d.lease_until < instant))
-            AND (d.attempt_count >= 3
-                OR d.first_attempted_at < instant - interval '23 hours'
-                OR (d.first_attempted_at IS NULL AND d.created_at < instant - interval '24 hours'))
+        SET status = 'FAILED', finished_at = instant, lease_until = NULL,
+            last_error = CASE WHEN d.status = 'SENDING' THEN 'UNCONFIRMED' ELSE 'EXPIRED' END
+        WHERE (d.status = 'SENDING' AND d.lease_until < instant)
+            OR (d.status = 'QUEUED'
+                AND coalesce(d.first_attempted_at, d.created_at) < instant - interval '24 hours')
         RETURNING d.invitation_id, d.invitation_revision
     )
     UPDATE imo_private.invitations i SET delivery_state = 'FAILED'
@@ -175,8 +176,7 @@ BEGIN
     WHERE id = (
         SELECT d.id FROM imo_private.email_deliveries d
         WHERE (only_invitation IS NULL OR d.invitation_id = only_invitation)
-            AND ((d.status = 'QUEUED' AND d.next_attempt_at <= instant)
-                OR (d.status = 'SENDING' AND d.lease_until < instant))
+            AND d.status = 'QUEUED' AND d.next_attempt_at <= instant
         -- One invitation can hold an older due retry: take its latest revision first.
         ORDER BY CASE WHEN only_invitation IS NOT NULL THEN d.invitation_revision END DESC, d.next_attempt_at, d.id
         LIMIT 1
@@ -188,8 +188,8 @@ END
 $$;
 
 -- Recheck eligibility immediately before sending and return the message inputs. Returns NULL when
--- the email must not be sent. The inputs depend only on records as of the event, so a retry under
--- the same idempotency key renders the same message.
+-- the email must not be sent. The inputs depend only on records as of the event, so a retry renders
+-- the same message.
 CREATE FUNCTION imo_private.email_delivery_input(delivery_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''

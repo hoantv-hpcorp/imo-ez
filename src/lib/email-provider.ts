@@ -1,55 +1,84 @@
 import "server-only";
 
+import MailComposer from "nodemailer/lib/mail-composer";
+import SMTPConnection from "nodemailer/lib/smtp-connection";
 import type { EmailContent } from "./email-messages";
 
 /**
- * Application email goes through Resend, whose `Idempotency-Key` header makes a repeated send
- * within 24 hours deliver once. Sign-in codes stay on Supabase Auth's SMTP.
+ * Application email goes through Gmail SMTP with the same account that Supabase Auth uses for
+ * sign-in codes. SMTP has no idempotency key, so a message is sent again only when the server
+ * certainly did not accept it.
  */
-const sendTimeoutMs = 8_000;
+const senderName = "IMO thật dễ";
+const connectTimeoutMs = 8_000;
+const socketTimeoutMs = 10_000;
 
-export type EmailConfig = { apiKey: string; from: string; origin: string; baseUrl: string };
+export type EmailConfig = { user: string; password: string; host: string; port: number; origin: string };
 
 export function emailConfig(): EmailConfig | null {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM;
+  const user = process.env.SMTP_USER;
+  // Google displays app passwords in groups separated by spaces.
+  const password = process.env.SMTP_PASSWORD?.replace(/\s+/g, "");
   // Links come from configuration only: a request's Host header must never reach an email.
   const origin = process.env.APP_ORIGIN;
-  if (!apiKey || !from || !origin) return null;
+  if (!user || !password || !origin) return null;
   return {
-    apiKey, from, origin: new URL(origin).origin,
-    baseUrl: (process.env.RESEND_BASE_URL || "https://api.resend.com").replace(/\/+$/, ""),
+    user, password, origin: new URL(origin).origin,
+    host: process.env.SMTP_HOST || "smtp.gmail.com",
+    port: Number(process.env.SMTP_PORT) || 465,
   };
 }
 
 export type SendResult =
-  | { outcome: "SENT"; messageId: string | null; error: null }
+  | { outcome: "SENT"; messageId: string; error: null }
   | { outcome: "RETRY" | "FAILED"; messageId: null; error: string };
 
-export async function sendEmail(config: EmailConfig, to: string, content: EmailContent, key: string): Promise<SendResult> {
-  let response: Response;
+export async function sendEmail(config: EmailConfig, to: string, content: EmailContent, deliveryId: string): Promise<SendResult> {
+  const messageId = `<imo-email.${deliveryId}@${config.user.split("@")[1] ?? "localhost"}>`;
+  const message = new MailComposer({
+    from: { name: senderName, address: config.user },
+    // An address object, so that the value is never read as a list of recipients.
+    to: { name: "", address: to },
+    messageId,
+    ...content,
+  }).compile();
+  const secure = config.port === 465;
+  const local = config.host === "127.0.0.1" || config.host === "localhost";
+  const connection = new SMTPConnection({
+    host: config.host,
+    port: config.port,
+    secure,
+    requireTLS: !secure && !local,
+    connectionTimeout: connectTimeoutMs,
+    greetingTimeout: connectTimeoutMs,
+    socketTimeout: socketTimeoutMs,
+  });
+  // The library reports some failures as events and others to the step's callback.
+  const dropped = new Promise<never>((_, reject) => {
+    connection.on("error", reject);
+    connection.once("end", () => reject(new Error("closed")));
+  });
+  dropped.catch(() => {});
+  const step = (run: (done: (error?: Error | null) => void) => void) => Promise.race([
+    new Promise<void>((resolve, reject) => run((error) => (error ? reject(error) : resolve()))),
+    dropped,
+  ]);
+
+  let handedOver = false;
   try {
-    response = await fetch(config.baseUrl + "/emails", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${config.apiKey}`,
-        "content-type": "application/json",
-        "idempotency-key": key,
-      },
-      body: JSON.stringify({ from: config.from, to: [to], ...content }),
-      signal: AbortSignal.timeout(sendTimeoutMs),
-    });
-  } catch {
+    await step((done) => connection.connect(done));
+    await step((done) => connection.login({ user: config.user, pass: config.password }, done));
+    handedOver = true;
+    await step((done) => connection.send(message.getEnvelope(), message.createReadStream(), done));
+    connection.quit();
+    return { outcome: "SENT", messageId, error: null };
+  } catch (failure) {
+    connection.close();
+    const reply = (failure as { responseCode?: number }).responseCode;
+    // A reply from the server means it refused the message: 4xx is temporary.
+    if (reply) return { outcome: reply < 500 ? "RETRY" : "FAILED", messageId: null, error: `SMTP_${reply}` };
+    // Without a reply after hand-over, the message may have been accepted.
+    if (handedOver) return { outcome: "FAILED", messageId: null, error: "UNCONFIRMED" };
     return { outcome: "RETRY", messageId: null, error: "NETWORK" };
   }
-  const body = await response.json().catch(() => null) as { id?: unknown; name?: unknown } | null;
-  if (response.ok) {
-    return { outcome: "SENT", messageId: typeof body?.id === "string" ? body.id : null, error: null };
-  }
-  const error = typeof body?.name === "string" && /^[a-z_]{1,64}$/.test(body.name) ? body.name : `HTTP_${response.status}`;
-  // The key already delivered a message whose text has since changed, for example after a rename.
-  if (error === "invalid_idempotent_request") return { outcome: "SENT", messageId: null, error: null };
-  const temporary = response.status === 429 || response.status >= 500
-    || error === "concurrent_idempotent_requests" || error === "resource_locked";
-  return { outcome: temporary ? "RETRY" : "FAILED", messageId: null, error };
 }
