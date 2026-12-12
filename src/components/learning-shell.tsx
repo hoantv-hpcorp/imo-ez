@@ -5,10 +5,12 @@ import { useState, type ReactNode } from "react";
 import { authMessages } from "@/lib/auth-messages";
 import type { Locale } from "@/lib/messages";
 import { paperMessages } from "@/lib/paper-messages";
-import { formatPaperTitle, type HomeNote, type LearnerCatalog } from "@/lib/paper-types";
+import type { LearnerCatalog } from "@/lib/paper-types";
+import type { LearnerGarden, LearnerHome } from "@/lib/home-types";
 import { retryMessages } from "@/lib/retry-messages";
 import { Brand, LanguageSwitch } from "./branding";
-import { HomeNotes } from "./home-notes";
+import { ChildGarden } from "./child-garden";
+import { ChildHome } from "./child-home";
 import { Icon, type IconName } from "./icons";
 import { PaperCatalog } from "./paper-catalog";
 import { RetryPractice } from "./retry-practice";
@@ -175,28 +177,29 @@ export function ChildPage({
   learnerId,
   section,
   initialCatalog,
-  notes = [],
+  home,
+  garden,
+  startPaperId,
   retryDueCount = 0,
 }: {
   learnerId: string;
   section: ChildSection;
   initialCatalog?: LearnerCatalog;
-  notes?: HomeNote[];
+  home?: LearnerHome;
+  garden?: LearnerGarden;
+  /** A Home suggestion opens the catalog with this paper's mode chooser. */
+  startPaperId?: string;
   retryDueCount?: number;
 }) {
   const { locale, m, learners, live } = usePreview();
-  const pm = paperMessages[locale];
   const learner = learners.find((profile) => profile.id === learnerId);
   if (!learner) return <SectionUnavailable />;
   const paperSection = section === "home" || section === "papers";
   const showPaper = paperSection && learner.id === "na";
-  const openPapers = initialCatalog?.groups
-    .flatMap((group) => group.papers)
-    .flatMap((card) => card.openAttempt ? [{ card, open: card.openAttempt }] : []) ?? [];
 
   return (
     <WorkspaceShell mode="child" learner={learner} active={section} retryDueCount={retryDueCount}>
-      {!(live && section === "retry") && <div className="workspace-heading">
+      {!(live && (section === "retry" || section === "home" || section === "garden")) && <div className="workspace-heading">
         <span className="pill tint-leaf">{m.grade} {learner.grade}</span>
         <h1>{section === "home" ? `${m.greeting}, ${learner.name}!` : m[childSections[section][0]]}</h1>
       </div>}
@@ -207,55 +210,14 @@ export function ChildPage({
             learnerId={learner.id}
             learnerGrade={learner.grade}
             initialCatalog={initialCatalog}
+            startPaperId={startPaperId}
           />
         ) : section === "retry" ? (
           <RetryPractice key={learner.id} learnerId={learner.id} locale={locale} title={m.reviewTogether} />
-        ) : section === "home" ? (
-          <>
-          {openPapers.length > 0 ? (
-            <section aria-labelledby="home-resume-title">
-              <div className="home-resume-head">
-                <h2 id="home-resume-title">{pm.homeResumeTitle}</h2>
-                <Link className="button button-line button-sm" href={`/learn/${learner.id}/papers`}>
-                  {pm.openPapersAction}
-                </Link>
-              </div>
-              <ul className="home-resume-list">
-                {openPapers.map(({ card, open }) => (
-                  <li key={open.attemptId} className="paper-preview card">
-                    <span className="paper-icon tint-sky"><Icon name="book" /></span>
-                    <div className="home-paper-copy">
-                      <span className="pill tint-sky">
-                        {pm.inProgressStatus(open.answeredCount, card.questionCount)}
-                      </span>
-                      <h3 id={`resume-paper-${open.attemptId}`}>{formatPaperTitle(card, locale)}</h3>
-                    </div>
-                    <div className="paper-actions">
-                      <Link className="button button-primary" href={`/attempts/${open.attemptId}`}
-                        aria-describedby={`resume-paper-${open.attemptId}`}>
-                        {pm.resumeAction}<Icon name="right" />
-                      </Link>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : (
-            <section className="paper-preview card" aria-labelledby="home-papers-title">
-              <span className="paper-icon tint-leaf"><Icon name="book" /></span>
-              <div className="home-paper-copy">
-                <h2 id="home-papers-title">{pm.homePapersTitle}</h2>
-                <p className="muted-copy">{pm.homePapersBody(initialCatalog?.totalPapers ?? 0, learner.grade)}</p>
-              </div>
-              <div className="paper-actions">
-                <Link className="button button-primary" href={`/learn/${learner.id}/papers`}>
-                  {pm.openPapersAction}<Icon name="right" />
-                </Link>
-              </div>
-            </section>
-          )}
-          <HomeNotes key={learner.id} learnerId={learner.id} locale={locale} initialNotes={notes} />
-          </>
+        ) : section === "home" && home ? (
+          <ChildHome home={home} name={learner.name} locale={locale} />
+        ) : section === "garden" && garden ? (
+          <ChildGarden garden={garden} name={learner.name} locale={locale} />
         ) : (
           <div className="card empty-card"><p>{m.noPreviewData}</p></div>
         )

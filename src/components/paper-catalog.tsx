@@ -43,10 +43,12 @@ export function PaperCatalog({
   learnerId,
   learnerGrade,
   initialCatalog,
+  startPaperId,
 }: {
   learnerId: string;
   learnerGrade: number;
   initialCatalog?: LearnerCatalog;
+  startPaperId?: string;
 }) {
   const router = useRouter();
   const { locale, m } = usePreview();
@@ -171,6 +173,17 @@ export function PaperCatalog({
       setStarting(false);
     }
   }
+
+  // A Home suggestion links here with the paper to start. Drop the parameter so that reloading
+  // or coming back does not reopen the chooser.
+  useEffect(() => {
+    if (!startPaperId) return;
+    const card = initialCatalog?.groups.flatMap((group) => group.papers).find((item) => item.paperId === startPaperId);
+    window.history.replaceState(null, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (card && !card.locked && !card.openAttempt) openStartChooser(card);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startPaperId]);
 
   if (!catalog && loading) {
     return <LoadingNotice label={m.loading} />;

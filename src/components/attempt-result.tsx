@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { badgeText } from "@/lib/home-messages";
 import { paperMessages } from "@/lib/paper-messages";
 import {
   formatPaperTitle,
@@ -159,7 +160,7 @@ export function AttemptResultView({ result }: { result: AttemptResult }) {
             </div>
             <div>
               <span className="result-new-tag">{pm.resultNewBadgeTag}</span>
-              <strong>{badge.name}</strong>
+              <strong>{badgeText[locale][badge.code].name}</strong>
               <span>{pm.resultNewBadgeBonus}</span>
             </div>
           </div>
