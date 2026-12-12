@@ -1602,6 +1602,7 @@
 .settings-card { padding: 22px; min-width: 0; }
 .settings-card-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
 .settings-card-title h2 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.settings-card-title h2 + .new-tag { margin-right: auto; }
 .settings-rows { margin: 0; padding: 0; list-style: none; }
 .settings-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .settings-rows > :last-child, .settings-rows > .settings-row:last-of-type { border-bottom: 0; }

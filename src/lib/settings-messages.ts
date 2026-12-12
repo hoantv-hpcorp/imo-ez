@@ -45,6 +45,17 @@ const vi = {
   checking: "Đang kiểm tra trạng thái…",
   deleteFailed: "Chưa xóa được dữ liệu. Vui lòng thử lại.",
   nameMismatch: "Tên chưa khớp với hồ sơ.",
+  emailTitle: "Báo cáo hằng tuần",
+  newTag: "Mới",
+  weeklyEmail: "Gửi email tóm tắt lúc 18:00 Chủ Nhật",
+  weeklyEmailHelp: "Số đề, điểm và chủ đề cần luyện trong 7 ngày qua · giờ Việt Nam",
+  submissionEmail: "Thông báo khi con nộp bài",
+  submissionEmailHelp: "Nhận email có liên kết đến bài chờ xem lại",
+  delivery: {
+    QUEUED: (time: string) => `Email gần nhất đang chờ gửi · ${time}`,
+    SENT: (time: string) => `Đã gửi email gần nhất · ${time}`,
+    FAILED: (time: string) => `Chưa gửi được email gần nhất · ${time}`,
+  },
 };
 
 const en: typeof vi = {
@@ -92,6 +103,17 @@ const en: typeof vi = {
   checking: "Checking status…",
   deleteFailed: "The data was not deleted. Please try again.",
   nameMismatch: "The name does not match the profile.",
+  emailTitle: "Weekly report",
+  newTag: "New",
+  weeklyEmail: "Email a summary at 18:00 on Sunday",
+  weeklyEmailHelp: "Papers, scores and topics to practise from the last 7 days · Viet Nam time",
+  submissionEmail: "Notify me when a paper is submitted",
+  submissionEmailHelp: "An email with a link to the paper waiting for review",
+  delivery: {
+    QUEUED: (time) => `The latest email is waiting to be sent · ${time}`,
+    SENT: (time) => `Latest email sent · ${time}`,
+    FAILED: (time) => `The latest email was not sent · ${time}`,
+  },
 };
 
 export const settingsMessages: Record<Locale, typeof vi> = { vi, en };

@@ -25,6 +25,8 @@ model Account {
   aiGenerations    AiGeneration[]
   aidRequests      AidRequest[]
   aiRatings        AiRating[]
+  notificationPreference NotificationPreference?
+  emailDeliveries  EmailDelivery[]
 
   @@map("accounts")
   @@schema("imo_private")
@@ -49,6 +51,7 @@ model Family {
   retryItems       RetryItem[]
   retrySessions    RetrySession[]
   aidRequests      AidRequest[]
+  emailDeliveries  EmailDelivery[]
 
   @@index([purgeAt])
   @@map("families")
@@ -169,6 +172,8 @@ model Invitation {
   deliveryState    InvitationDeliveryState @default(QUEUED) @map("delivery_state")
   deliveryRevision Int                     @default(1) @map("delivery_revision")
   family           Family                  @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  locale           String                  @default("vi")
+  emailDeliveries  EmailDelivery[]
 
   @@unique([familyId, emailKey], map: "invitations_pending_email_key", where: { acceptedAt: null, revokedAt: null, supersededAt: null })
   @@index([emailKey, expiresAt])
@@ -450,6 +455,7 @@ model Attempt {
   fulfilledAssignments  PaperAssignment[]        @relation("FulfilledAssignment")
   retrySessionItems     RetrySessionItem[]
   aidRequests           AidRequest[]
+  emailDeliveries       EmailDelivery[]
 
   @@unique([id, familyId, paperVersionId])
   @@unique([learnerId, paperId, attemptNumber])
@@ -955,5 +961,74 @@ model AiRating {
   @@id([responseId, accountId])
   @@index([accountId])
   @@map("ai_ratings")
+  @@schema("imo_private")
+}
+
+/// Per-account email opt-ins (FR-35). A timestamp is the start of the current opt-in; null is off.
+model NotificationPreference {
+  accountId       String    @id @map("account_id") @db.Uuid
+  weeklySince     DateTime? @map("weekly_since") @db.Timestamptz(6)
+  submissionSince DateTime? @map("submission_since") @db.Timestamptz(6)
+  locale          String    @default("vi")
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  account         Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+  @@schema("imo_private")
+}
+
+/// One logical email. `logicalKey` deduplicates the enqueue. No message content is stored: the
+/// sender renders it from live records.
+model EmailDelivery {
+  id                 String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind               EmailKind
+  logicalKey         String      @unique @map("logical_key")
+  familyId           String      @map("family_id") @db.Uuid
+  accountId          String?     @map("account_id") @db.Uuid
+  invitationId       String?     @map("invitation_id") @db.Uuid
+  invitationRevision Int?        @map("invitation_revision")
+  attemptId          String?     @map("attempt_id") @db.Uuid
+  cutoffAt           DateTime?   @map("cutoff_at") @db.Timestamptz(6)
+  locale             String      @default("vi")
+  status             EmailStatus @default(QUEUED)
+  attemptCount       Int         @default(0) @map("attempt_count") @db.SmallInt
+  nextAttemptAt      DateTime    @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  leaseUntil         DateTime?   @map("lease_until") @db.Timestamptz(6)
+  firstAttemptedAt   DateTime?   @map("first_attempted_at") @db.Timestamptz(6)
+  finishedAt         DateTime?   @map("finished_at") @db.Timestamptz(6)
+  providerMessageId  String?     @map("provider_message_id")
+  lastError          String?     @map("last_error")
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  family             Family      @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  account            Account?    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  invitation         Invitation? @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  attempt            Attempt?    @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([familyId])
+  @@index([accountId, kind, createdAt])
+  @@index([invitationId])
+  @@index([attemptId])
+  @@map("email_deliveries")
+  @@schema("imo_private")
+}
+
+enum EmailKind {
+  INVITATION
+  SUBMISSION
+  WEEKLY
+
+  @@map("email_kind")
+  @@schema("imo_private")
+}
+
+enum EmailStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  CANCELLED
+
+  @@map("email_status")
   @@schema("imo_private")
 }

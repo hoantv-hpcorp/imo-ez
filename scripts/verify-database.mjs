@@ -250,6 +250,31 @@ async function verify() {
       });
     }
 
+    const { rows: [{ email_installed: emailInstalled }] } = await migrator.query(
+      "select to_regclass('imo_private.email_deliveries') is not null as email_installed",
+    );
+    if (emailInstalled) {
+      const { rows: [emailAccess] } = await runtime.query(`
+        select row_security_active('imo_private.notification_preferences'::regclass)
+                 and row_security_active('imo_private.email_deliveries'::regclass) as email_rls,
+               has_table_privilege('imo_private.email_deliveries', 'INSERT, UPDATE, DELETE') as can_write_deliveries,
+               has_function_privilege('imo_private.email_delivery_input(uuid)', 'EXECUTE') as can_read_mail_inputs,
+               has_function_privilege('imo_private.claim_email_delivery(uuid)', 'EXECUTE') as can_send
+      `);
+      assert.deepEqual(emailAccess, {
+        email_rls: true,
+        can_write_deliveries: false,
+        can_read_mail_inputs: false,
+        can_send: false,
+      });
+      const { rows: [mailWorker] } = await worker.query(`
+        select has_table_privilege('imo_private.email_deliveries', 'SELECT, INSERT, UPDATE, DELETE') as queue_access,
+               has_table_privilege('imo_private.invitations', 'SELECT') as can_read_invitations,
+               has_function_privilege('imo_private.claim_email_delivery(uuid)', 'EXECUTE') as can_send
+      `);
+      assert.deepEqual(mailWorker, { queue_access: false, can_read_invitations: false, can_send: true });
+    }
+
     await migrator.query("begin");
     try {
       await migrator.query(

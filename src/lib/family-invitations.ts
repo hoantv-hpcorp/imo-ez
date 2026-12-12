@@ -3,8 +3,10 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { ApiProblem } from "./app-api";
 import { withAccountTransaction } from "./database";
+import { deliverInvitationNow } from "./email-delivery";
 import { checkReceipt, familyContext, fingerprint, requireMembership } from "./family";
 import { auditFamilyEvent, familyCommand, resourceId } from "./family-commands";
+import type { Locale } from "./messages";
 import { emailInput } from "./sign-in";
 import type { VerifiedAccount } from "./supabase";
 
@@ -38,10 +40,19 @@ export function listInvitations(account: VerifiedAccount) {
   });
 }
 
-export function createInvitation(account: VerifiedAccount, input: unknown, key: string) {
+/** Send the queued email after the command has committed, then report the resulting state. */
+async function sendAndRefresh(account: VerifiedAccount, status: InvitationStatus) {
+  await deliverInvitationNow(status.invitationId);
+  return withAccountTransaction(account, async (tx) => {
+    const row = await tx.invitation.findUnique({ where: { id: status.invitationId }, select: fields });
+    return row ? invitationStatus(row) : status;
+  });
+}
+
+export async function createInvitation(account: VerifiedAccount, input: unknown, key: string, locale: Locale) {
   const email = emailInput(input);
   const action = "CREATE_INVITATION";
-  return familyCommand(account, { action, admin: true, key, input: { email } }, async (tx, member) => {
+  const status = await familyCommand(account, { action, admin: true, key, input: { email } }, async (tx, member) => {
     const now = await databaseNow(tx);
     const match = await tx.invitation.findFirst({
       where: { familyId: member.familyId, emailKey: email, ...pending }, select: fields,
@@ -49,13 +60,14 @@ export function createInvitation(account: VerifiedAccount, input: unknown, key: 
     if (match && match.expiresAt > now) return invitationStatus(match);
     if (match) await tx.invitation.update({ where: { id: match.id }, data: { supersededAt: now }, select: { id: true } });
     const row = await tx.invitation.create({
-      data: { familyId: member.familyId, familyLabel: account.email, emailKey: email,
+      data: { familyId: member.familyId, familyLabel: account.email, emailKey: email, locale,
         expiresAt: new Date(now.getTime() + expiryMs), resendAt: new Date(now.getTime() + cooldownMs) },
       select: fields,
     });
     await auditFamilyEvent(tx, account.id, row.id, action);
     return invitationStatus(row);
   });
+  return sendAndRefresh(account, status);
 }
 
 async function activeInvitation(tx: Prisma.TransactionClient, familyId: string, id: string, now: Date) {
@@ -69,23 +81,24 @@ async function activeInvitation(tx: Prisma.TransactionClient, familyId: string, 
   return row;
 }
 
-export function resendInvitation(account: VerifiedAccount, invitationId: string, key: string) {
+export async function resendInvitation(account: VerifiedAccount, invitationId: string, key: string, locale: Locale) {
   const id = resourceId(invitationId);
   const action = "RESEND_INVITATION";
-  return familyCommand(account, { action, admin: true, key, input: { id } }, async (tx, member) => {
+  const status = await familyCommand(account, { action, admin: true, key, input: { id } }, async (tx, member) => {
     const now = await databaseNow(tx);
     const invitation = await activeInvitation(tx, member.familyId, id, now);
     if (invitation.resendAt > now) {
       throw new ApiProblem(429, "INVITATION_RESEND_THROTTLED", { retryAt: invitation.resendAt.toISOString() });
     }
-    // The delivery worker in L5 advances the expiry after a committed send.
+    // The expiry advances only after the provider accepts the new email.
     const row = await tx.invitation.update({
       where: { id }, select: fields,
-      data: { deliveryState: "QUEUED", deliveryRevision: { increment: 1 }, resendAt: new Date(now.getTime() + cooldownMs) },
+      data: { deliveryState: "QUEUED", deliveryRevision: { increment: 1 }, locale, resendAt: new Date(now.getTime() + cooldownMs) },
     });
     await auditFamilyEvent(tx, account.id, row.id, action);
     return invitationStatus(row);
   });
+  return sendAndRefresh(account, status);
 }
 
 export function revokeInvitation(account: VerifiedAccount, invitationId: string, key: string) {
