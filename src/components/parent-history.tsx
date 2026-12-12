@@ -209,7 +209,7 @@ export function ParentHistory({ learnerId, learnerName, locale, status, initialH
   const [failed, setFailed] = useState(initialHistory == null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
-  const [compareOpen, setCompareOpen] = useState(true);
+  const [compareOpen, setCompareOpen] = useState(false);
   const query = filters.find((filter) => filter.status === status)?.query ?? "";
 
   async function reload() {
