@@ -14,3 +14,10 @@ export type LearnerSettingsView = {
 export type DeletionResult = { learnerId: string; deletedAt: string };
 export type HistoryDeletionResult = DeletionResult & { historyRevision: number };
 export type HistoryDeletionStatus = { lastDeletion: { deletedAt: string; historyRevision: number } | null };
+
+export type DeliveryStatus = { state: "QUEUED" | "SENT" | "FAILED"; at: string };
+export type NotificationSettingsView = {
+  weeklyEmail: boolean;
+  submissionEmail: boolean;
+  deliveries: { weekly: DeliveryStatus | null; submission: DeliveryStatus | null };
+};

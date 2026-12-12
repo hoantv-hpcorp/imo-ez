@@ -18,6 +18,7 @@ import { SignOutButton, useSignOut } from "./family-setup";
 import { SettingsData } from "./settings-data";
 import { SettingsLearners } from "./settings-learners";
 import { SettingsLearning } from "./settings-learning";
+import { SettingsNotifications } from "./settings-notifications";
 import { ParentHistory } from "./parent-history";
 import { ParentOverview } from "./parent-overview";
 import type { HistoryStatusFilter, LearnerDashboard, LearnerHistory } from "@/lib/insight-types";
@@ -287,6 +288,7 @@ function LiveSettings({ initialLearnerId, familyPanel, joined }: {
       <div className="settings-stack">
         <SettingsLearners joined={joined} />
         {familyPanel}
+        <SettingsNotifications />
       </div>
       {selected && <div className="settings-stack">
         <SettingsLearning learner={selected} onSelect={setSelectedId} />
