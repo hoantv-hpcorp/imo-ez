@@ -136,15 +136,16 @@ function rainbowCount(submissions: readonly SubmittedAttempt[]): number {
 
 /**
  * Evaluate the eight badges. `submissions`, `studyDays` and `graduations` must be ordered oldest
- * first. Vocabulary decks are not imported yet, so "Thuộc từ" stays locked.
+ * first. `wordMaster` is null while the Days & Months deck is not published.
  */
 export function evaluateBadges(input: {
   submissions: readonly SubmittedAttempt[];
   studyDays: readonly StudyDay[];
   graduations: readonly Date[];
+  wordMaster: { current: number; target: number; earnedAt: Date | null } | null;
   today: string;
 }): Badge[] {
-  const { submissions, studyDays, graduations, today } = input;
+  const { submissions, studyDays, graduations, wordMaster, today } = input;
 
   const bySubmission = (code: BadgeCode, match: (row: SubmittedAttempt) => boolean): Badge => {
     const row = submissions.find(match);
@@ -194,7 +195,12 @@ export function evaluateBadges(input: {
       attemptId: null,
       progress: { current: Math.min(graduations.length, graduationsForBadge), target: graduationsForBadge },
     },
-    { code: "WORD_MASTER", earnedAt: null, attemptId: null, progress: null },
+    {
+      code: "WORD_MASTER",
+      earnedAt: wordMaster?.earnedAt ?? null,
+      attemptId: null,
+      progress: wordMaster && { current: wordMaster.current, target: wordMaster.target },
+    },
     bySubmission("CALM", (row) => row.mock && row.beforeDeadline
       && row.topics.length > 0 && row.topics.every((topic) => topic.blank === 0)),
     bySubmission("CLIMBER", (row) => row.round != null && nationalRounds.includes(row.round)),

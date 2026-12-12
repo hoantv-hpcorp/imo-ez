@@ -103,6 +103,8 @@ model Learner {
   parentNotes      ParentNote[]
   retryItems       RetryItem[]
   retrySessions    RetrySession[]
+  vocabulary       VocabularyProgress[]
+  vocabularyDays   VocabularyStudyDay[]
 
   @@unique([id, familyId])
   @@unique([familyId, nicknameKey])
@@ -366,6 +368,7 @@ model MediaAsset {
   width       Int?
   height      Int?
   questions   QuestionMedia[]
+  recordings  VocabularyCard[]
 
   @@map("media_assets")
   @@schema("imo_private")
@@ -1030,5 +1033,88 @@ enum EmailStatus {
   CANCELLED
 
   @@map("email_status")
+  @@schema("imo_private")
+}
+
+/// A reviewed English maths vocabulary deck (FR-28), published by the offline importer.
+model VocabularyDeck {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug         String           @unique
+  position     Int              @db.SmallInt
+  emoji        String
+  titleVi      String           @map("title_vi")
+  titleEn      String           @map("title_en")
+  sourceDigest String           @map("source_digest") @db.Char(64)
+  reviewedBy   String           @map("reviewed_by")
+  reviewedAt   DateTime         @map("reviewed_at") @db.Date
+  publishedAt  DateTime         @default(now()) @map("published_at") @db.Timestamptz(6)
+  cards        VocabularyCard[]
+
+  @@map("vocabulary_decks")
+  @@schema("imo_private")
+}
+
+/// Cards keep their ID across corrections, so learner markings survive a new import.
+model VocabularyCard {
+  id            String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deckId        String               @map("deck_id") @db.Uuid
+  sourceId      String               @map("source_id")
+  position      Int                  @db.SmallInt
+  term          String
+  pronunciation String
+  meaningVi     String               @map("meaning_vi")
+  exampleEn     String               @map("example_en")
+  exampleVi     String               @map("example_vi")
+  audioAssetId  String?              @map("audio_asset_id") @db.Uuid
+  retiredAt     DateTime?            @map("retired_at") @db.Timestamptz(6)
+  deck          VocabularyDeck       @relation(fields: [deckId], references: [id], onDelete: Restrict)
+  audio         MediaAsset?          @relation(fields: [audioAssetId], references: [id], onDelete: Restrict)
+  progress      VocabularyProgress[]
+
+  @@unique([deckId, sourceId])
+  @@index([audioAssetId])
+  @@map("vocabulary_cards")
+  @@schema("imo_private")
+}
+
+/// The latest marking per learner and card. `firstRememberedAt` keeps the Thuộc từ badge earned.
+model VocabularyProgress {
+  learnerId         String          @map("learner_id") @db.Uuid
+  cardId            String          @map("card_id") @db.Uuid
+  familyId          String          @map("family_id") @db.Uuid
+  state             VocabularyState
+  markedAt          DateTime        @map("marked_at") @db.Timestamptz(6)
+  firstRememberedAt DateTime?       @map("first_remembered_at") @db.Timestamptz(6)
+  learner           Learner         @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+  card              VocabularyCard  @relation(fields: [cardId], references: [id], onDelete: Restrict)
+
+  @@id([learnerId, cardId])
+  @@index([learnerId, familyId])
+  @@index([familyId])
+  @@index([cardId])
+  @@map("vocabulary_progress")
+  @@schema("imo_private")
+}
+
+/// Study days from card markings. Progress keeps only the latest state, so days are stored apart.
+model VocabularyStudyDay {
+  learnerId     String   @map("learner_id") @db.Uuid
+  studyDate     DateTime @map("study_date") @db.Date
+  familyId      String   @map("family_id") @db.Uuid
+  firstMarkedAt DateTime @map("first_marked_at") @db.Timestamptz(6)
+  learner       Learner  @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+
+  @@id([learnerId, studyDate])
+  @@index([learnerId, familyId])
+  @@index([familyId])
+  @@map("vocabulary_study_days")
+  @@schema("imo_private")
+}
+
+enum VocabularyState {
+  REMEMBERED
+  NEEDS_PRACTICE
+
+  @@map("vocabulary_state")
   @@schema("imo_private")
 }

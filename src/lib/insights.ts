@@ -24,7 +24,7 @@ import type {
   TrendPoint,
 } from "./insight-types";
 import type { SystemVerdictValue } from "./paper-types";
-import { studyDateOf } from "./study-day";
+import { studyDateOf, studyDateText, studyDateValue } from "./study-day";
 import type { VerifiedAccount } from "./supabase";
 
 /** Dashboard rules from OQ-12. */
@@ -412,7 +412,7 @@ export function getPaperComparison(
 // Dashboard (FR-30, OQ-12)
 
 function summarize(submissions: (AttemptRow & { submittedAt: Date })[], activeByDay: Map<string, number>,
-  answersByDay: Map<string, number>, start: string, end: string): ScoreSummary {
+  answersByDay: Map<string, number>, vocabularyDays: ReadonlySet<string>, start: string, end: string): ScoreSummary {
   const inWindow = submissions.filter((row) => {
     const day = studyDateOf(row.submittedAt);
     return day >= start && day <= end;
@@ -422,7 +422,7 @@ function summarize(submissions: (AttemptRow & { submittedAt: Date })[], activeBy
   let studyDays = 0;
   for (let day = start; day <= end; day = addDays(day, 1)) {
     activeMs += activeByDay.get(day) ?? 0;
-    if ((answersByDay.get(day) ?? 0) > 0) studyDays += 1;
+    if ((answersByDay.get(day) ?? 0) > 0 || vocabularyDays.has(day)) studyDays += 1;
   }
   return {
     paperCount: inWindow.length,
@@ -488,8 +488,14 @@ export function getLearnerDashboard(account: VerifiedAccount, learnerParam: stri
     `;
     const answersByDay = new Map(answerRows.map((row) => [row.day, row.questions]));
 
-    const current = summarize(submissions, activeByDay, answersByDay, windowStart, today);
-    const prior = summarize(submissions, activeByDay, answersByDay, priorStart, priorEnd);
+    // A vocabulary card marking also makes a study day, without adding a question (FR-27).
+    const vocabularyDays = new Set((await tx.vocabularyStudyDay.findMany({
+      where: { familyId, learnerId, studyDate: { gte: studyDateValue(rangeStart), lte: studyDateValue(today) } },
+      select: { studyDate: true },
+    })).map((row) => studyDateText(row.studyDate)));
+
+    const current = summarize(submissions, activeByDay, answersByDay, vocabularyDays, windowStart, today);
+    const prior = summarize(submissions, activeByDay, answersByDay, vocabularyDays, priorStart, priorEnd);
 
     const windowSubmissions = submissions.filter((row) => studyDateOf(row.submittedAt) >= windowStart);
     const trend: TrendPoint[] = [];
@@ -563,7 +569,8 @@ export function getLearnerDashboard(account: VerifiedAccount, learnerParam: stri
       for (let weekday = 0; weekday < 7; weekday++) {
         const date = addDays(calendarStart, week * 7 + weekday);
         const questionCount = answersByDay.get(date) ?? 0;
-        days.push({ date, questionCount, level: calendarLevel(questionCount), vocabularyOnly: false, upcoming: date > today });
+        const vocabularyOnly = questionCount === 0 && vocabularyDays.has(date);
+        days.push({ date, questionCount, level: calendarLevel(questionCount), vocabularyOnly, upcoming: date > today });
       }
       calendar.push(days);
     }

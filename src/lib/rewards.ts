@@ -11,6 +11,7 @@ import {
   type SubmittedAttempt,
 } from "./reward-rules";
 import { studyDateOf, studyDateText } from "./study-day";
+import { wordMasterProgress } from "./vocabulary";
 
 /** Stored scores have two decimals, so cents are exact integers. */
 function cents(points: Prisma.Decimal | null): bigint {
@@ -32,8 +33,8 @@ export async function loadLearnerRewards(
 ) {
   const today = studyDateOf(now);
 
-  // Distinct qualifying questions per study day across paper and retry answers (OQ-09.01).
-  // Vocabulary card markings join this union when card progress is stored.
+  // Distinct qualifying questions per study day across paper and retry answers (OQ-09.01). A
+  // vocabulary card marking makes a study day without counting as a question.
   const dayRows = await tx.$queryRaw<{ day: string; questions: number; first_at: Date }[]>`
     select day::text as day, count(distinct question_version_id)::int as questions, min(at) as first_at
     from (
@@ -48,6 +49,10 @@ export async function loadLearnerRewards(
       from imo_private.retry_responses r
       join imo_private.retry_sessions s on s.id = r.session_id and s.family_id = r.family_id
       where s.family_id = ${familyId}::uuid and s.learner_id = ${learnerId}::uuid
+      union all
+      select v.study_date as day, null::uuid as question_version_id, v.first_marked_at as at
+      from imo_private.vocabulary_study_days v
+      where v.family_id = ${familyId}::uuid and v.learner_id = ${learnerId}::uuid
     ) answered
     group by day
     order by day
@@ -117,7 +122,8 @@ export async function loadLearnerRewards(
     select: { butterflyEarnedAt: true },
   })).map((row) => row.butterflyEarnedAt!);
 
-  const badges = evaluateBadges({ submissions, studyDays, graduations: butterflies, today });
+  const wordMaster = await wordMasterProgress(tx, familyId, learnerId);
+  const badges = evaluateBadges({ submissions, studyDays, graduations: butterflies, wordMaster, today });
   const paperStars = countPaperStars(submissions);
 
   return {

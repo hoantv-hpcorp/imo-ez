@@ -21,6 +21,8 @@ import { SettingsData } from "./settings-data";
 import { SettingsLearners } from "./settings-learners";
 import { SettingsLearning } from "./settings-learning";
 import { SettingsNotifications } from "./settings-notifications";
+import { Vocabulary } from "./vocabulary";
+import type { LearnerVocabulary } from "@/lib/vocabulary-types";
 import { ParentHistory } from "./parent-history";
 import { ParentOverview } from "./parent-overview";
 import type { HistoryStatusFilter, LearnerDashboard, LearnerHistory } from "@/lib/insight-types";
@@ -179,6 +181,7 @@ export function ChildPage({
   initialCatalog,
   home,
   garden,
+  vocabulary,
   startPaperId,
   retryDueCount = 0,
 }: {
@@ -187,6 +190,7 @@ export function ChildPage({
   initialCatalog?: LearnerCatalog;
   home?: LearnerHome;
   garden?: LearnerGarden;
+  vocabulary?: LearnerVocabulary;
   /** A Home suggestion opens the catalog with this paper's mode chooser. */
   startPaperId?: string;
   retryDueCount?: number;
@@ -199,7 +203,7 @@ export function ChildPage({
 
   return (
     <WorkspaceShell mode="child" learner={learner} active={section} retryDueCount={retryDueCount}>
-      {!(live && (section === "retry" || section === "home" || section === "garden")) && <div className="workspace-heading">
+      {!(live && (section === "retry" || section === "home" || section === "garden" || section === "vocabulary")) && <div className="workspace-heading">
         <span className="pill tint-leaf">{m.grade} {learner.grade}</span>
         <h1>{section === "home" ? `${m.greeting}, ${learner.name}!` : m[childSections[section][0]]}</h1>
       </div>}
@@ -218,6 +222,8 @@ export function ChildPage({
           <ChildHome home={home} name={learner.name} locale={locale} />
         ) : section === "garden" && garden ? (
           <ChildGarden garden={garden} name={learner.name} locale={locale} />
+        ) : section === "vocabulary" && vocabulary ? (
+          <Vocabulary key={learner.id} initial={vocabulary} locale={locale} />
         ) : (
           <div className="card empty-card"><p>{m.noPreviewData}</p></div>
         )

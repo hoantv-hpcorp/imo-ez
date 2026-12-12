@@ -74,7 +74,7 @@ function validAudio(bytes, extension) {
   return false;
 }
 
-async function readAsset(ref, field, mediaRoot, assets, image) {
+export async function readAsset(ref, field, mediaRoot, assets, image) {
   requireField(object(ref), field, "expected a media reference");
   const key = ref.storageKey;
   requireField(typeof key === "string" && key.split("/").every((part) => /^[a-z0-9_-][a-z0-9_.-]*$/i.test(part)),

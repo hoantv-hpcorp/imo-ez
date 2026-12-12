@@ -17,6 +17,7 @@
     "db:status": "prisma migrate status",
     "db:verify": "node scripts/verify-database.mjs",
     "media:setup": "node scripts/setup-media.mjs",
+    "vocabulary:import": "node scripts/import-vocabulary.mjs",
     "check": "npm run lint && npm run typecheck && npm run db:validate"
   },
   "dependencies": {

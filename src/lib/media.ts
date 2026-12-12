@@ -32,6 +32,7 @@ function parseMediaContext(params: URLSearchParams) {
     ["attempt", "attemptId"],
     ["review", "reviewAttemptId"],
     ["retry", "retrySessionId"],
+    ["vocabulary", "deckId"],
   ] as const).flatMap(([kind, name]) => {
     const value = params.get(name)?.trim();
     return value ? [{ kind, value }] : [];
@@ -87,6 +88,15 @@ export async function serveAuthorizedMedia(
 
   const asset = await withAccountTransaction(account, async (tx) => {
     const member = await requireMembership(tx, account.id);
+    if (context.kind === "vocabulary") {
+      // Deck recordings are shared content for any signed-in family member.
+      const card = await tx.vocabularyCard.findFirst({
+        where: { deckId: context.id, audioAssetId: assetId, retiredAt: null },
+        select: { audio: { select: { sha256: true, storageKey: true, contentType: true, byteSize: true } } },
+      });
+      if (!card?.audio) throw new ApiProblem(404, "NOT_FOUND");
+      return card.audio;
+    }
     if (context.kind === "retry") {
       // A retry session serves its questions' prompts and options. Hint recordings follow an
       // incorrect response in the session, and solution figures follow a solution reveal.
