@@ -848,6 +848,73 @@
 }
 
 /* Parent review (P5) */
+/* A question leaving the filtered list: close its details, then fold the row away. */
+.review-qslot,
+.review-qrow-collapse {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+}
+
+.review-qslot {
+  transition: grid-template-rows 0.3s ease 0.7s, opacity 0.3s ease 0.7s;
+}
+
+.review-qrow-collapse {
+  transition: grid-template-rows 0.35s ease 0.35s, opacity 0.35s ease 0.35s;
+}
+
+.review-qslot-clip,
+.review-qrow-clip {
+  min-height: 0;
+}
+
+.review-qslot.is-leaving,
+.review-qslot.is-leaving .review-qrow-collapse {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.review-qslot.is-leaving .review-qslot-clip,
+.review-qslot.is-leaving .review-qrow-clip {
+  overflow: hidden;
+}
+
+/* Highlights for the values a judgement change updates. */
+.review-count {
+  display: inline-block;
+  border-radius: 6px;
+}
+
+.review-count.is-flash,
+.review-big-num.is-flash,
+.review-topic-row.is-flash {
+  animation: review-flash 1.2s ease;
+}
+
+@keyframes review-flash {
+  15%, 60% {
+    background: var(--sun-tint);
+    color: var(--sun-deep);
+    box-shadow: 0 0 0 2px var(--sun-tint), 0 0 0 3.5px var(--sun);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-qslot,
+  .review-qrow-collapse {
+    transition-delay: 0s !important;
+  }
+
+  /* No pulse, but keep the changed value marked while the step lasts. */
+  .review-count.is-flash,
+  .review-big-num.is-flash,
+  .review-topic-row.is-flash {
+    background: var(--sun-tint);
+    color: var(--sun-deep);
+  }
+}
+
 .review-topbar {
   display: flex;
   align-items: flex-start;
@@ -1329,6 +1396,7 @@
 }
 
 .review-big-num {
+  border-radius: 10px;
   font-family: var(--display);
   font-weight: 800;
   font-size: 48px;
@@ -1376,6 +1444,7 @@
   gap: 6px 10px;
   align-items: center;
   font-size: 13.5px;
+  border-radius: 8px;
 }
 
 .review-topic-bar {
@@ -1390,7 +1459,7 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  transition: width 0.2s ease;
+  transition: width 0.4s ease;
 }
 
 .review-topic-bar.is-green > span {
