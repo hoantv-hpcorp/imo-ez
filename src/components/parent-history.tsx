@@ -19,8 +19,8 @@ import { LearnerSwitch, StatusPill, formatShortDate } from "./parent-insight-par
 import { LoadingNotice, RecoveryNotice } from "./ui-states";
 
 const filters: { status: HistoryStatusFilter; query: string; label: (t: InsightMessages) => string }[] = [
-  { status: "ALL", query: "", label: (t) => t.filterAll },
-  { status: "PENDING_REVIEW", query: "?status=pending", label: (t) => t.filterPending },
+  { status: "ALL", query: "?status=all", label: (t) => t.filterAll },
+  { status: "PENDING_REVIEW", query: "", label: (t) => t.filterPending },
   { status: "UNFINISHED", query: "?status=unfinished", label: (t) => t.filterUnfinished },
 ];
 

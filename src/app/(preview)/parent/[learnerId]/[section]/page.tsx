@@ -6,7 +6,7 @@ import { getLearnerDashboard, getLearnerHistory } from "@/lib/insights";
 import { getVerifiedAccount } from "@/lib/supabase";
 import { isUiPreviewEnabled } from "@/lib/ui-preview";
 
-const statusByQuery: Record<string, HistoryStatusFilter> = { pending: "PENDING_REVIEW", unfinished: "UNFINISHED" };
+const statusByQuery: Record<string, HistoryStatusFilter> = { all: "ALL", pending: "PENDING_REVIEW", unfinished: "UNFINISHED" };
 
 export default async function ParentLearnerPage({ params, searchParams }: {
   params: Promise<{ learnerId: string; section: string }>;
@@ -15,7 +15,7 @@ export default async function ParentLearnerPage({ params, searchParams }: {
   const { learnerId, section } = await params;
   if (section !== "history" && section !== "overview") notFound();
   const { status } = await searchParams;
-  const historyStatus = section === "history" ? (statusByQuery[status ?? ""] ?? "ALL") : "ALL";
+  const historyStatus = section === "history" ? (statusByQuery[status ?? ""] ?? "PENDING_REVIEW") : "ALL";
 
   let initialDashboard: LearnerDashboard | null = null;
   let initialHistory: LearnerHistory | null = null;
