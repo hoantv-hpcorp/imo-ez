@@ -621,13 +621,6 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
     setPendingLeaveHref(href);
   }, [dirty, router]);
 
-  function systemVerdictLabel(verdict: SystemVerdictValue): string {
-    if (verdict === "CORRECT") return pm.reviewPillCorrect;
-    if (verdict === "BLANK") return pm.reviewPillBlank;
-    if (verdict === "INVALID") return pm.reviewPillInvalid;
-    return pm.reviewPillWrong;
-  }
-
   function pillForQuestion(q: ReviewQuestion, override: DraftOverride | undefined, effective: SystemVerdictValue) {
     if (override) {
       const label = override.verdict === "CORRECT" ? pm.reviewPillCorrect : pm.reviewPillWrong;
@@ -757,6 +750,17 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
                 || normalizeText(rawChildText) === normalizeText(q.canonicalAnswer)
                 || q.acceptedAnswers.some((item) => normalizeText(item.text) === normalizeText(rawChildText));
 
+              const systemChoice: OverrideVerdictValue = q.systemVerdict === "CORRECT" ? "CORRECT" : "INCORRECT";
+              const selectedChoice = override?.verdict ?? systemChoice;
+              const changedByParent = selectedChoice !== systemChoice;
+              const selectedPoints = !changedByParent
+                ? q.systemPoints
+                : (selectedChoice === "CORRECT" ? q.points : "0");
+              // Picking the system judgement again drops the override instead of storing a copy of it.
+              const chooseVerdict = (verdict: OverrideVerdictValue) => (verdict === systemChoice
+                ? clearOverride(q.questionId)
+                : setOverrideVerdict(q, verdict));
+
               const reasonError = reasonErrors[q.questionId];
               const qAcceptedStatus = acceptedStatus[q.questionId];
               const qAcceptedBusy = Boolean(acceptedBusy[q.questionId]);
@@ -885,17 +889,17 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
                         >
                           <button
                             type="button"
-                            aria-pressed={override?.verdict === "INCORRECT"}
-                            className={override?.verdict === "INCORRECT" ? "is-wrong" : undefined}
-                            onClick={() => setOverrideVerdict(q, "INCORRECT")}
+                            aria-pressed={selectedChoice === "INCORRECT"}
+                            className={selectedChoice === "INCORRECT" ? "is-wrong" : undefined}
+                            onClick={() => chooseVerdict("INCORRECT")}
                           >
                             {pm.reviewMarkWrong}
                           </button>
                           <button
                             type="button"
-                            aria-pressed={override?.verdict === "CORRECT"}
-                            className={override?.verdict === "CORRECT" ? "is-correct" : undefined}
-                            onClick={() => setOverrideVerdict(q, "CORRECT")}
+                            aria-pressed={selectedChoice === "CORRECT"}
+                            className={selectedChoice === "CORRECT" ? "is-correct" : undefined}
+                            onClick={() => chooseVerdict("CORRECT")}
                           >
                             {pm.reviewMarkCorrect}
                           </button>
@@ -912,9 +916,8 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
                         )}
 
                         <span className="review-system-note">
-                          {pm.reviewSystemSummary(
-                            systemVerdictLabel(q.systemVerdict),
-                            formatPoints(q.systemPoints),
+                          {(changedByParent ? pm.reviewChangedSummary : pm.reviewPointsSummary)(
+                            formatPoints(selectedPoints),
                             formatPoints(q.points),
                           )}
                         </span>

@@ -152,8 +152,8 @@ export const paperMessages = {
     reviewMarkWrong: "Sai",
     reviewMarkCorrect: "Đúng",
     reviewRestoreSystem: "Dùng điểm hệ thống",
-    reviewSystemSummary: (verdict: string, points: string, maxPoints: string) =>
-      `Hệ thống chấm ${verdict} · ${points}/${maxPoints} điểm`,
+    reviewPointsSummary: (points: string, maxPoints: string) => `${points}/${maxPoints} điểm`,
+    reviewChangedSummary: (points: string, maxPoints: string) => `Ba mẹ đã sửa. ${points}/${maxPoints} điểm`,
     reviewBlankReasonLabel: "Lý do cho điểm câu bỏ trống",
     reviewBlankReasonPlaceholder: "Ví dụ: Con ghi nháp đúng trên giấy",
     reviewBlankReasonRequired: "Vui lòng nhập lý do cho điểm.",
@@ -344,8 +344,8 @@ export const paperMessages = {
     reviewMarkWrong: "Wrong",
     reviewMarkCorrect: "Correct",
     reviewRestoreSystem: "Use system grade",
-    reviewSystemSummary: (verdict: string, points: string, maxPoints: string) =>
-      `System grade: ${verdict} · ${points}/${maxPoints} pts`,
+    reviewPointsSummary: (points: string, maxPoints: string) => `${points}/${maxPoints} pts`,
+    reviewChangedSummary: (points: string, maxPoints: string) => `Changed by parent. ${points}/${maxPoints} pts`,
     reviewBlankReasonLabel: "Reason for awarding credit to a blank",
     reviewBlankReasonPlaceholder: "e.g. Correct working shown on scratch paper",
     reviewBlankReasonRequired: "Please enter a reason before awarding credit.",
