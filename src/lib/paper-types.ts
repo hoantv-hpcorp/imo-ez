@@ -275,6 +275,17 @@ export type ParentNoteSummary = {
   publishedAt: string;
 };
 
+/** A note on the child's Home, with the paper it was written about. */
+export type HomeNote = ParentNoteSummary & {
+  paper: {
+    competitionCode: string;
+    grade: number;
+    round: string | null;
+    title: string | null;
+    number: number | null;
+  };
+};
+
 export type ReviewTopicSummary = {
   topic: string;
   correctCount: number;

@@ -18,6 +18,7 @@ import {
   type AttemptChoiceOption,
   type AttemptFigure,
   type AttemptMediaRef,
+  type HomeNote,
   type OverrideVerdictValue,
   type ParentNoteSummary,
   type RetryAssignmentResponse,
@@ -982,19 +983,54 @@ export function assignRetryQuestion(
   );
 }
 
-/** The latest published note for a learner's Home (FR-23, FR-25). */
-export function getLatestLearnerNote(
+/** Every published note still shown on a learner's Home, newest first (FR-23, FR-25). */
+export function listLearnerHomeNotes(
   account: VerifiedAccount,
   learnerParam: string,
-): Promise<ParentNoteSummary | null> {
+): Promise<HomeNote[]> {
   const learnerId = resourceId(learnerParam);
   return withAccountTransaction(account, async (tx) => {
     const member = await requireMembership(tx, account.id);
-    const row = await tx.parentNote.findFirst({
-      where: { familyId: member.familyId, learnerId },
+    const rows = await tx.parentNote.findMany({
+      where: { familyId: member.familyId, learnerId, hiddenFromHomeAt: null },
       orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
-      select: { id: true, text: true, publishedAt: true },
+      select: {
+        id: true,
+        text: true,
+        publishedAt: true,
+        attempt: {
+          select: {
+            paper: { select: { competitionCode: true } },
+            paperVersion: { select: { grade: true, round: true, title: true, number: true } },
+          },
+        },
+      },
     });
-    return row ? { noteId: row.id, text: row.text, publishedAt: row.publishedAt.toISOString() } : null;
+    return rows.map((row) => ({
+      noteId: row.id,
+      text: row.text,
+      publishedAt: row.publishedAt.toISOString(),
+      paper: { competitionCode: row.attempt.paper.competitionCode, ...row.attempt.paperVersion },
+    }));
+  });
+}
+
+/** Remove a note from the learner's Home. The note stays in the parent's review. */
+export function hideLearnerHomeNote(
+  account: VerifiedAccount,
+  learnerParam: string,
+  noteParam: string,
+): Promise<{ noteId: string }> {
+  const learnerId = resourceId(learnerParam);
+  const noteId = resourceId(noteParam);
+  return withAccountTransaction(account, async (tx) => {
+    const member = await requireMembership(tx, account.id, true);
+    const where = { id: noteId, familyId: member.familyId, learnerId };
+    const note = await tx.parentNote.findFirst({ where, select: { hiddenFromHomeAt: true } });
+    if (!note) throw new ApiProblem(404, "NOT_FOUND");
+    if (!note.hiddenFromHomeAt) {
+      await tx.parentNote.updateMany({ where, data: { hiddenFromHomeAt: await databaseNow(tx) } });
+    }
+    return { noteId };
   });
 }

@@ -5,9 +5,10 @@ import { useState, type ReactNode } from "react";
 import { authMessages } from "@/lib/auth-messages";
 import type { Locale } from "@/lib/messages";
 import { paperMessages } from "@/lib/paper-messages";
-import { formatPaperTitle, type LearnerCatalog, type ParentNoteSummary } from "@/lib/paper-types";
+import { formatPaperTitle, type HomeNote, type LearnerCatalog } from "@/lib/paper-types";
 import { retryMessages } from "@/lib/retry-messages";
 import { Brand, LanguageSwitch } from "./branding";
+import { HomeNotes } from "./home-notes";
 import { Icon, type IconName } from "./icons";
 import { PaperCatalog } from "./paper-catalog";
 import { RetryPractice } from "./retry-practice";
@@ -173,13 +174,13 @@ export function ChildPage({
   learnerId,
   section,
   initialCatalog,
-  latestNote = null,
+  notes = [],
   retryDueCount = 0,
 }: {
   learnerId: string;
   section: ChildSection;
   initialCatalog?: LearnerCatalog;
-  latestNote?: ParentNoteSummary | null;
+  notes?: HomeNote[];
   retryDueCount?: number;
 }) {
   const { locale, m, learners, live } = usePreview();
@@ -252,15 +253,7 @@ export function ChildPage({
               </div>
             </section>
           )}
-          {latestNote && (
-            <section className="home-note" aria-labelledby="home-note-title">
-              <span className="home-note-icon" aria-hidden="true"><Icon name="mail" /></span>
-              <div>
-                <h2 id="home-note-title">{retryMessages[locale].homeNoteHeading}</h2>
-                <p>{latestNote.text}</p>
-              </div>
-            </section>
-          )}
+          <HomeNotes key={learner.id} learnerId={learner.id} locale={locale} initialNotes={notes} />
           </>
         ) : (
           <div className="card empty-card"><p>{m.noPreviewData}</p></div>
