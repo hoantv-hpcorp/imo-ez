@@ -17,7 +17,7 @@ export function FamilySettings({ initial, initialPeople, initialInvitations, ini
   initialInvitations: InvitationStatus[];
   initialNow: number;
 }) {
-  const { locale, m } = usePreview();
+  const { locale, m, learners } = usePreview();
   const text = familyMessages[locale];
   const [family, setFamily] = useState(initial);
   const [people, setPeople] = useState(initialPeople);
@@ -33,6 +33,8 @@ export function FamilySettings({ initial, initialPeople, initialInvitations, ini
   const inFlight = useRef(false);
   const keys = useRef(new Map<string, string>());
   const leaveDialog = useRef<HTMLDialogElement>(null);
+  const inviteDialog = useRef<HTMLDialogElement>(null);
+  const transferDialog = useRef<HTMLDialogElement>(null);
   const member = family.membership;
   const isAdmin = member?.role === "ADMIN";
   const transfer = family.pendingAdminTransfer;
@@ -97,6 +99,7 @@ export function FamilySettings({ initial, initialPeople, initialInvitations, ini
     void run(async () => {
       await command("/api/family/invitations", { email: email.trim() });
       setEmail("");
+      inviteDialog.current?.close();
       await refresh();
     });
   }
@@ -150,6 +153,7 @@ export function FamilySettings({ initial, initialPeople, initialInvitations, ini
     void run(async () => {
       await command("/api/family/admin-transfer", { targetMembershipId: target });
       setTarget("");
+      transferDialog.current?.close();
       await refresh();
     });
   }
@@ -157,62 +161,90 @@ export function FamilySettings({ initial, initialPeople, initialInvitations, ini
   const recipients = people.filter((person) => person.role === "MEMBER");
   const offerTarget = people.find((person) => person.membershipId === transfer?.toMembershipId);
 
-  return <section className="card empty-card family-settings" aria-labelledby="family-management-title">
-    <h2 id="family-management-title">{text.title}</h2>
-    {family.notifications.some(({ kind }) => kind === "AUTO_PROMOTED") && <p role="status">{text.promoted}</p>}
-    <h3>{text.members}</h3>
-    <ul className="family-management-list">
-      {people.map((person) => <li key={person.membershipId}>
-        <span>{person.displayLabel}{person.membershipId === member?.membershipId ? ` · ${text.you}` : ""}</span>
-        <span className="pill tint-leaf">{person.role === "ADMIN" ? text.admin : text.member}</span>
+  const title = learners[0] ? text.titleFor(learners[0].name) : text.title;
+
+  function openDialog(dialog: HTMLDialogElement | null) {
+    setError("");
+    dialog?.showModal();
+  }
+
+  return <section className="card settings-card" aria-labelledby="family-management-title">
+    <div className="settings-card-title"><h2 id="family-management-title">{title}</h2></div>
+    {family.notifications.some(({ kind }) => kind === "AUTO_PROMOTED") && <p className="settings-note" role="status">{text.promoted}</p>}
+    <ul className="settings-rows family-members" aria-label={text.members}>
+      {people.map((person) => <li key={person.membershipId} className="family-member">
+        <span className={`parent-avatar parent-avatar-${person.role === "ADMIN" ? "leaf" : "sky"}`} aria-hidden="true">
+          {person.displayLabel.slice(0, 1).toLocaleUpperCase(locale)}
+        </span>
+        <span className="family-member-name">{person.displayLabel}
+          {person.membershipId === member?.membershipId && <small> · {text.you}</small>}</span>
+        <span className={person.role === "ADMIN" ? "pill tint-leaf" : "pill"} title={person.role === "ADMIN" ? text.admin : text.member}>
+          {person.role}</span>
       </li>)}
     </ul>
-    {!!family.pendingInvitations.length && <Link className="button button-line" href="/family/setup">{text.pendingInvites}</Link>}
-    {transfer && transfer.toMembershipId === member?.membershipId && <div className="auth-fields">
+    {!!family.pendingInvitations.length && <Link className="button button-line button-sm" href="/family/setup">{text.pendingInvites}</Link>}
+    {transfer && transfer.toMembershipId === member?.membershipId && <div className="family-transfer-offer">
       <p>{text.transferReceived}</p>
       <button className="button button-primary" type="button" disabled={busy} onClick={() => void run(async () => {
         await command("/api/family/admin-transfer/" + transfer.id + "/accept", {});
         await refresh();
       })}>{text.acceptTransfer}</button>
     </div>}
-    {isAdmin && <>
-      <form className="auth-fields" onSubmit={invite} noValidate>
-        <label htmlFor="invite-email">{text.inviteEmail}</label>
-        <input className="input" id="invite-email" type="email" value={email} maxLength={254} required
-          onChange={(event) => setEmail(event.currentTarget.value)} />
-        <button className="button button-primary" type="submit" disabled={busy}>{text.invite}</button>
+    <div className="family-actions">
+      {isAdmin && <button className="button button-line" type="button" disabled={busy}
+        onClick={() => openDialog(inviteDialog.current)}>{text.inviteByEmail}</button>}
+      {isAdmin && !!recipients.length && <button className="button button-line" type="button" disabled={busy}
+        onClick={() => openDialog(transferDialog.current)}>{text.transfer}…</button>}
+      <button className="button family-leave" type="button" disabled={busy} onClick={beginLeave}>{text.leave}…</button>
+    </div>
+    {isAdmin && offerTarget && <p className="settings-note" role="status">{text.transferWaiting} · {offerTarget.displayLabel}</p>}
+    {isAdmin && !!invitations.length && <ul className="settings-rows" aria-label={text.pendingInvites}>
+      {invitations.map((invitation) => <li key={invitation.invitationId} className="settings-row family-invitation">
+        <div className="settings-row-copy">
+          <strong>{invitation.email}</strong>
+          <span>{text.expiry} {date.format(new Date(invitation.expiresAt))}</span>
+          <span>{invitation.deliveryState === "QUEUED" ? text.queued : invitation.deliveryState === "SENT" ? text.sent : text.failed}</span>
+        </div>
+        <button type="button" className="button button-line button-sm" disabled={busy || Date.parse(invitation.resendAt) > now}
+          onClick={() => manageInvitation(invitation.invitationId, "resend")}>{text.resend}</button>
+        <button type="button" className="button button-sm family-leave" disabled={busy}
+          onClick={() => manageInvitation(invitation.invitationId, "revoke")}>{text.revoke}</button>
+      </li>)}
+    </ul>}
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {isAdmin && <dialog className="modal settings-dialog" ref={inviteDialog} aria-labelledby="family-invite-title">
+      <h2 id="family-invite-title">{text.invite}</h2>
+      <form onSubmit={invite} noValidate>
+        <div className="fields">
+          <label className="field" htmlFor="invite-email">{text.inviteEmail}</label>
+          <input className="input" id="invite-email" type="email" value={email} maxLength={254} required
+            onChange={(event) => setEmail(event.currentTarget.value)} />
+        </div>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="modal-actions">
+          <button className="button button-line" type="button" disabled={busy} onClick={() => inviteDialog.current?.close()}>{m.cancel}</button>
+          <button className="button button-primary" type="submit" disabled={busy}>{text.sendInvite}</button>
+        </div>
       </form>
-      {!!invitations.length && <>
-        <h3>{text.pendingInvites}</h3>
-        <ul className="family-management-list">
-          {invitations.map((invitation) => <li key={invitation.invitationId}>
-            <div><strong>{invitation.email}</strong><br />
-              <small>{text.expiry} {date.format(new Date(invitation.expiresAt))}</small><br />
-              <small>{invitation.deliveryState === "QUEUED" ? text.queued : invitation.deliveryState === "SENT" ? text.sent : text.failed}</small>
-            </div>
-            <div className="auth-actions">
-              <button type="button" className="button button-line" disabled={busy || Date.parse(invitation.resendAt) > now}
-                onClick={() => manageInvitation(invitation.invitationId, "resend")}>{text.resend}</button>
-              <button type="button" className="button button-line" disabled={busy}
-                onClick={() => manageInvitation(invitation.invitationId, "revoke")}>{text.revoke}</button>
-            </div>
-          </li>)}
-        </ul>
-      </>}
-      {!!recipients.length && <form className="auth-fields" onSubmit={transferAdmin}>
-        <h3>{text.transfer}</h3>
-        <p>{text.transferEffect}</p>
-        {offerTarget && <p role="status">{text.transferWaiting} · {offerTarget.displayLabel}</p>}
-        <label htmlFor="transfer-target">{text.transferTo}</label>
-        <select className="input" id="transfer-target" required value={target} onChange={(event) => setTarget(event.currentTarget.value)}>
-          <option value="" disabled>{text.transferTo}</option>
-          {recipients.map((person) => <option key={person.membershipId} value={person.membershipId}>{person.displayLabel}</option>)}
-        </select>
-        <button className="button button-line" type="submit" disabled={busy}>{text.sendTransferOffer}</button>
-      </form>}
-    </>}
-    {error && <p role="alert">{error}</p>}
-    <button className="button button-line" type="button" disabled={busy} onClick={beginLeave}>{text.leave}…</button>
+    </dialog>}
+    {isAdmin && <dialog className="modal settings-dialog" ref={transferDialog} aria-labelledby="family-transfer-title">
+      <h2 id="family-transfer-title">{text.transfer}</h2>
+      <p>{text.transferEffect}</p>
+      <form onSubmit={transferAdmin}>
+        <div className="fields">
+          <label className="field" htmlFor="transfer-target">{text.transferTo}</label>
+          <select className="input" id="transfer-target" required value={target} onChange={(event) => setTarget(event.currentTarget.value)}>
+            <option value="" disabled>{text.transferTo}</option>
+            {recipients.map((person) => <option key={person.membershipId} value={person.membershipId}>{person.displayLabel}</option>)}
+          </select>
+        </div>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="modal-actions">
+          <button className="button button-line" type="button" disabled={busy} onClick={() => transferDialog.current?.close()}>{m.cancel}</button>
+          <button className="button button-primary" type="submit" disabled={busy}>{text.sendTransferOffer}</button>
+        </div>
+      </form>
+    </dialog>}
     <dialog className="modal family-settings-dialog" ref={leaveDialog} aria-labelledby="family-leave-title">
       <h2 id="family-leave-title">{text.leaveReview}</h2>
       <p>{text.leaveEffect}</p>

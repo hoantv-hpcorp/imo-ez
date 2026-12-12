@@ -90,9 +90,11 @@ model Learner {
   nicknameKey      String            @map("nickname_key")
   grade            Int               @db.SmallInt
   avatarId         String?           @map("avatar_id")
+  historyRevision  Int               @default(0) @map("history_revision")
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   family           Family            @relation(fields: [familyId], references: [id], onDelete: Restrict)
   settings         LearnerSettings?
+  goalSettings     GoalSetting[]
   attempts         Attempt[]
   paperAssignments PaperAssignment[]
   parentNotes      ParentNote[]
@@ -118,6 +120,39 @@ model LearnerSettings {
   @@unique([learnerId, familyId])
   @@index([familyId])
   @@map("learner_settings")
+  @@schema("imo_private")
+}
+
+/// The daily question goal from `effectiveDate` on, until a later row replaces it.
+model GoalSetting {
+  learnerId     String   @map("learner_id") @db.Uuid
+  effectiveDate DateTime @map("effective_date") @db.Date
+  familyId      String   @map("family_id") @db.Uuid
+  dailyGoal     Int      @map("daily_goal") @db.SmallInt
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  learner       Learner  @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
+
+  @@id([learnerId, effectiveDate])
+  @@index([familyId])
+  @@index([learnerId, familyId])
+  @@map("goal_settings")
+  @@schema("imo_private")
+}
+
+/// IDs and times of deleted data, replayed after a restore. No relations, so it outlives the rows.
+model DeletionRecord {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind            String
+  familyId        String    @map("family_id") @db.Uuid
+  learnerId       String?   @map("learner_id") @db.Uuid
+  historyRevision Int?      @map("history_revision")
+  deletedAt       DateTime  @default(now()) @map("deleted_at") @db.Timestamptz(6)
+  exportedAt      DateTime? @map("exported_at") @db.Timestamptz(6)
+
+  @@index([familyId])
+  @@index([learnerId, deletedAt])
+  @@index([deletedAt], map: "deletion_records_unexported_idx", where: { exportedAt: null })
+  @@map("deletion_records")
   @@schema("imo_private")
 }
 

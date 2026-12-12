@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { authMessages } from "@/lib/auth-messages";
 import type { Locale } from "@/lib/messages";
 import { paperMessages } from "@/lib/paper-messages";
@@ -14,7 +14,9 @@ import { RetryPractice } from "./retry-practice";
 import { usePreview, type Learner } from "./preview-context";
 import { RecoveryNotice } from "./ui-states";
 import { SignOutButton, useSignOut } from "./family-setup";
-import { LearnerEdit } from "./learner-edit";
+import { SettingsData } from "./settings-data";
+import { SettingsLearners } from "./settings-learners";
+import { SettingsLearning } from "./settings-learning";
 import { ParentHistory } from "./parent-history";
 import { ParentOverview } from "./parent-overview";
 import type { HistoryStatusFilter, LearnerDashboard, LearnerHistory } from "@/lib/insight-types";
@@ -267,10 +269,36 @@ export function ChildPage({
   );
 }
 
-export function ParentPage({ learnerId, section, settingsPanel, historyStatus = "ALL", initialDashboard = null, initialHistory = null }: {
+/** Parent settings in the v2 two-column layout: profiles and family, then learning and data. */
+function LiveSettings({ initialLearnerId, familyPanel, joined }: {
+  initialLearnerId: string;
+  familyPanel: ReactNode;
+  joined: Record<string, string>;
+}) {
+  const { learners } = usePreview();
+  const [selectedId, setSelectedId] = useState(initialLearnerId);
+  const selected = learners.find((profile) => profile.id === selectedId) ?? learners[0];
+
+  return (
+    <div className="settings-layout">
+      <div className="settings-stack">
+        <SettingsLearners joined={joined} />
+        {familyPanel}
+      </div>
+      {selected && <div className="settings-stack">
+        <SettingsLearning learner={selected} onSelect={setSelectedId} />
+        <SettingsData learner={selected} />
+      </div>}
+    </div>
+  );
+}
+
+export function ParentPage({ learnerId, section, settingsPanel, learnerJoined = {}, historyStatus = "ALL", initialDashboard = null, initialHistory = null }: {
   learnerId?: string;
   section: ParentSection;
   settingsPanel?: ReactNode;
+  /** When each learner profile was created, keyed by learner ID. */
+  learnerJoined?: Record<string, string>;
   historyStatus?: HistoryStatusFilter;
   initialDashboard?: LearnerDashboard | null;
   initialHistory?: LearnerHistory | null;
@@ -314,21 +342,18 @@ export function ParentPage({ learnerId, section, settingsPanel, historyStatus = 
         <p>{section === "settings" ? accountSummary : `${learner.name} · ${m.grade} ${learner.grade}`}</p>
       </div>
       {section === "settings" ? (
-        <div className="settings-stack">
-          {live ? (
-            <>
-              {settingsPanel}
-              <LearnerEdit key={learner.id} learner={learner} />
-            </>
-          ) : (
+        live ? (
+          <LiveSettings initialLearnerId={learner.id} familyPanel={settingsPanel} joined={learnerJoined} />
+        ) : (
+          <div className="settings-stack">
             <div className="card empty-card">
               <p>{m.noPreviewData}</p>
               <Link className="button button-line" href="/family">{m.switchLearner}</Link>
               <Link className="button button-line" href={`/parent/${learner.id}/overview`}>{m.overview}</Link>
             </div>
-          )}
-          <AccountDataCard />
-        </div>
+            <AccountDataCard />
+          </div>
+        )
       ) : !live && (
         <div className="card empty-card">
           <p>{m.noPreviewData}</p>

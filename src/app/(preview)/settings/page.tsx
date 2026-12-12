@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { FamilySettings } from "@/components/family-settings";
 import { ParentPage } from "@/components/learning-shell";
 import { ApiProblem } from "@/lib/app-api";
-import { getFamilyContext } from "@/lib/family";
+import { getFamilyContext, listLearnerJoinDates } from "@/lib/family";
 import { listInvitations } from "@/lib/family-invitations";
 import { getFamilyPeople } from "@/lib/family-membership";
 import { getVerifiedAccount, type VerifiedAccount } from "@/lib/supabase";
@@ -14,7 +14,8 @@ async function settingsData(account: VerifiedAccount) {
   try {
     const { people, member } = await getFamilyPeople(account);
     const invitations = member.role === "ADMIN" ? await listInvitations(account) : [];
-    return { initial, people, member, invitations, now: Date.now() };
+    const joined = await listLearnerJoinDates(account);
+    return { initial, people, member, invitations, joined, now: Date.now() };
   } catch (error) {
     if (error instanceof ApiProblem && error.code === "FAMILY_REQUIRED") redirect("/family/setup");
     if (error instanceof ApiProblem && error.code === "ADMIN_REQUIRED") redirect("/settings");
@@ -28,8 +29,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   if (isUiPreviewEnabled()) return <ParentPage learnerId={learnerId} section="settings" />;
   const account = await getVerifiedAccount();
   if (!account) redirect("/login");
-  const { initial, people, member, invitations, now } = await settingsData(account);
-  return <ParentPage learnerId={learnerId} section="settings"
+  const { initial, people, member, invitations, joined, now } = await settingsData(account);
+  return <ParentPage learnerId={learnerId} section="settings" learnerJoined={joined}
     settingsPanel={<FamilySettings key={member.membershipId} initial={initial} initialPeople={people}
       initialInvitations={invitations} initialNow={now} />} />;
 }

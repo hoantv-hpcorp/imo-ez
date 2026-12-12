@@ -113,6 +113,14 @@ export function listLearners(account: VerifiedAccount) {
   });
 }
 
+export function listLearnerJoinDates(account: VerifiedAccount) {
+  return withAccountTransaction(account, async (tx) => {
+    const { familyId } = await requireMembership(tx, account.id);
+    const rows = await tx.learner.findMany({ where: { familyId }, select: { id: true, createdAt: true } });
+    return Object.fromEntries(rows.map((row) => [row.id, row.createdAt.toISOString()]));
+  });
+}
+
 function duplicateNickname(error: unknown): never {
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
     throw new ApiProblem(422, "INVALID_INPUT", { fields: { nickname: "NICKNAME_DUPLICATE" } });
