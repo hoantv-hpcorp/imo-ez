@@ -353,6 +353,7 @@ model QuestionVersion {
   aiCacheEntries  AiCacheEntry[]
   aiGenerations   AiGeneration[]
   aidRequests     AidRequest[]
+  translationViews TranslationView[]
 
   @@unique([paperId, sourceId, fingerprint])
   @@map("question_versions")
@@ -453,6 +454,7 @@ model Attempt {
   questionActivities    QuestionActivity[]
   activitySessions      AttemptActivitySession[]
   activityDays          AttemptActivityDay[]
+  translationViews      TranslationView[]
   parentNotes           ParentNote[]
   retrySources          RetrySource[]
   fulfilledAssignments  PaperAssignment[]        @relation("FulfilledAssignment")
@@ -673,6 +675,27 @@ model AttemptActivityDay {
   @@index([familyId])
   @@index([attemptId, familyId, paperVersionId])
   @@map("attempt_activity_days")
+  @@schema("imo_private")
+}
+
+/// Explicit VI reveals, once per learner, question version and study date.
+model TranslationView {
+  learnerId         String          @map("learner_id") @db.Uuid
+  questionVersionId String          @map("question_version_id") @db.Uuid
+  studyDate         DateTime        @map("study_date") @db.Date
+  familyId          String          @map("family_id") @db.Uuid
+  attemptId         String          @map("attempt_id") @db.Uuid
+  paperVersionId    String          @map("paper_version_id") @db.Uuid
+  requestKey        String          @map("request_key")
+  viewedAt          DateTime        @map("viewed_at") @db.Timestamptz(6)
+  attempt           Attempt         @relation(fields: [attemptId, familyId, paperVersionId], references: [id, familyId, paperVersionId], onDelete: Cascade)
+  questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+
+  @@id([learnerId, questionVersionId, studyDate])
+  @@index([familyId])
+  @@index([attemptId, familyId, paperVersionId])
+  @@index([questionVersionId])
+  @@map("translation_views")
   @@schema("imo_private")
 }
 

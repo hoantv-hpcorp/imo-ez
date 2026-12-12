@@ -162,12 +162,25 @@ function TrendChart({ dashboard, locale, t }: { dashboard: LearnerDashboard; loc
 function RecommendationCard({ learnerId, recommendation, locale, t }: {
   learnerId: string; recommendation: Recommendation; locale: Locale; t: InsightMessages;
 }) {
-  const initiallyAssigned = recommendation.kind !== "TOPIC_STRENGTH" && recommendation.assigned;
+  const initiallyAssigned = (recommendation.kind === "TOPIC_RETRY" || recommendation.kind === "TOPIC_PAPER")
+    && recommendation.assigned;
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">(initiallyAssigned ? "done" : "idle");
+  // Vocabulary words come from the child's VI reveals; there is nothing for the parent to assign.
+  if (recommendation.kind === "VOCABULARY") {
+    return (
+      <div className="insight-alert tone-sun">
+        <div className="insight-alert-icon"><Icon name="words" /></div>
+        <div>
+          <b>{t.vocabularyRecTitle}</b>
+          <p>{t.vocabularyRecBody(recommendation.terms)}</p>
+        </div>
+      </div>
+    );
+  }
   const topic = topicLabel(recommendation.topic, locale);
 
   async function assign() {
-    if (recommendation.kind === "TOPIC_STRENGTH") return;
+    if (recommendation.kind !== "TOPIC_RETRY" && recommendation.kind !== "TOPIC_PAPER") return;
     setState("busy");
     try {
       if (recommendation.kind === "TOPIC_RETRY") {
@@ -367,7 +380,8 @@ export function ParentOverview({ learnerId, locale, title, initialDashboard }: {
           {recommendations.length === 0 ? <p className="insight-empty-line">{t.noRecommendations}</p> : (
             <div className="insight-alerts">
               {recommendations.map((recommendation) => (
-                <RecommendationCard key={`${recommendation.kind}-${recommendation.topic}`} learnerId={learnerId}
+                <RecommendationCard
+                  key={recommendation.kind === "VOCABULARY" ? recommendation.kind : `${recommendation.kind}-${recommendation.topic}`} learnerId={learnerId}
                   recommendation={recommendation} locale={locale} t={t} />
               ))}
             </div>

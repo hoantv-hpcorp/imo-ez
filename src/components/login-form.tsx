@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authMessages } from "@/lib/auth-messages";
 import { ClientApiError, mutate } from "@/lib/client-api";
 import type { FamilyContext } from "@/lib/family";
 import type { Locale } from "@/lib/messages";
+import { privacyMessages } from "@/lib/privacy-messages";
 import { Brand, LanguageSwitch } from "./branding";
 import { Icon } from "./icons";
 
@@ -251,6 +253,7 @@ export function LoginForm({ locale, notice }: {
             </div>
             <p className="login-code-help" id="login-code-help">{m.codeHelp}</p>
           </> : <p className="login-first-sign-in">{m.firstSignIn}</p>}
+          <p className="login-privacy"><Link href="/privacy">{privacyMessages[locale].link}</Link></p>
         </div>
       </section>
     </main>

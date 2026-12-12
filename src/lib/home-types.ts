@@ -26,7 +26,7 @@ export type HomeResume = {
 
 export type HomeRecommendation =
   | { kind: "RETRY"; dueCount: number }
-  | { kind: "VOCABULARY"; deck: VocabularyDeckSummary }
+  | { kind: "VOCABULARY"; deck: VocabularyDeckSummary; revealedTerms: string[] }
   | { kind: "ASSIGNED_PAPER" | "NEW_PAPER"; paper: HomePaper; questionCount: number; durationMinutes: number | null };
 
 export type WeekDay = { date: string; studied: boolean };

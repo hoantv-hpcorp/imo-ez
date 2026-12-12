@@ -9,7 +9,10 @@ import { usePreview } from "./preview-context";
 import { authMessages } from "@/lib/auth-messages";
 import { familyMessages } from "@/lib/family-messages";
 
-export function FamilyPicker({ existingFamilyNotice = false }: { existingFamilyNotice?: boolean }) {
+export function FamilyPicker({ existingFamilyNotice = false, progress }: {
+  existingFamilyNotice?: boolean;
+  progress?: Record<string, { studyDays: number; stars: number }>;
+}) {
   const { locale, m, learners, live, notices } = usePreview();
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -27,19 +30,23 @@ export function FamilyPicker({ existingFamilyNotice = false }: { existingFamilyN
         </p>}
         <p className="family-prompt">{learners.length ? m.familyPrompt : m.emptyFamily}</p>
         <ul className="learner-cards">
-          {learners.map((learner) => (
+          {learners.map((learner) => {
+            // A profile added just now has no server totals yet.
+            const totals = progress ? progress[learner.id] ?? { studyDays: 0, stars: 0 } : learner.progress;
+            return (
             <li key={learner.id}>
               <Link href={`/learn/${learner.id}`} className="learner-card">
                 <span className={`learner-face tint-${learner.tone}`} aria-hidden="true">{learner.avatar}</span>
                 <strong>{learner.name}</strong>
                 <span className="learner-grade">{m.grade} {learner.grade}</span>
-                {learner.progress && <span className="learner-progress">
-                  <span className="pill tint-sun" aria-label={`${learner.progress.studyDays} ${m.studyDays}`}><span aria-hidden="true">🔥 {learner.progress.studyDays}</span></span>
-                  <span className="pill tint-leaf" aria-label={`${learner.progress.stars} ${m.stars}`}><span aria-hidden="true">★ {learner.progress.stars}</span></span>
+                {totals && <span className="learner-progress">
+                  <span className="pill tint-sun" aria-label={`${totals.studyDays} ${m.studyDays}`}><span aria-hidden="true">🔥 {totals.studyDays}</span></span>
+                  <span className="pill tint-leaf" aria-label={`${totals.stars} ${m.stars}`}><span aria-hidden="true">★ {totals.stars}</span></span>
                 </span>}
               </Link>
             </li>
-          ))}
+            );
+          })}
           <li><button type="button" className="learner-card add-learner" onClick={() => dialog.current?.showModal()}>
             <span className="learner-face"><Icon name="plus" /></span><strong>{m.addLearner}</strong>
           </button></li>

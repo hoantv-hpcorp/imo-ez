@@ -1,0 +1,8 @@
+.privacy-page { width: min(760px, 100%); margin: 0 auto; padding: 20px 16px 48px; }
+.privacy-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.privacy-card { padding: clamp(18px, 4vw, 34px); overflow-wrap: anywhere; }
+.privacy-card h1 { font-size: 30px; line-height: 1.4; }
+.privacy-card h2 { font-size: 19px; line-height: 1.5; margin: 26px 0 8px; }
+.privacy-card ul { padding-left: 20px; display: grid; gap: 8px; }
+.privacy-card .button { margin-top: 28px; }
+.privacy-updated { margin-bottom: 14px; font-size: 13px; color: var(--muted); }

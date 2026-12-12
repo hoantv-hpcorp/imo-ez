@@ -296,6 +296,8 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
   }
 
   useEffect(() => {
+    // Some browsers load voices lazily; asking early avoids missing a matching voice on first use.
+    window.speechSynthesis?.getVoices();
     return () => {
       if (textTimerRef.current !== null) window.clearTimeout(textTimerRef.current);
       stopHintAudio();
@@ -876,6 +878,21 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
     requestAnimationFrame(() => questionHeadingRef.current?.focus());
   }
 
+  /** Only an explicit reveal counts toward vocabulary suggestions, not the panel opening by default. */
+  function toggleTranslation() {
+    const open = !translationOpen;
+    setTranslationOpen(open);
+    if (!open || finalizedRef.current) return;
+    // Best effort: a failed count must not interrupt the paper.
+    void mutate(
+      `/api/attempts/${snapshot.attemptId}/translation-views`,
+      { questionId: draftRef.current.currentQuestionId },
+      { method: "POST", key: crypto.randomUUID() },
+    ).catch((error: unknown) => {
+      recoverFamilyAccess(error);
+    });
+  }
+
   function playHintStep(step: AttemptHintStep) {
     stopHintAudio();
 
@@ -1114,7 +1131,7 @@ export function AttemptWorkspace({ initialSnapshot }: { initialSnapshot: Attempt
                   aria-expanded={translationOpen}
                   aria-controls="question-translation"
                   aria-label={m.translationToggle}
-                  onClick={() => setTranslationOpen((open) => !open)}
+                  onClick={toggleTranslation}
                 >
                   VI
                 </button>
