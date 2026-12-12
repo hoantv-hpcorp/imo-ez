@@ -830,6 +830,17 @@ export async function saveAttempt(
       });
     }
 
+    // The first save of a nonblank answer in this attempt is a qualifying study answer (OQ-09.01).
+    const answeredIds = patch.edits
+      .filter((edit) => edit.hasAnswer && (edit.optionId != null || (edit.textAnswer?.trim().length ?? 0) > 0))
+      .map((edit) => edit.questionId);
+    if (answeredIds.length > 0) {
+      await tx.attemptAnswer.updateMany({
+        where: { attemptId: attempt.id, questionVersionId: { in: answeredIds }, firstAnsweredAt: null },
+        data: { firstAnsweredAt: now },
+      });
+    }
+
     const updated = await tx.attempt.update({
       where: { id: attempt.id },
       data: {

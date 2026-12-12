@@ -230,6 +230,23 @@ async function verify() {
         can_delete_sessions: false,
       });
     }
+    const { rows: [{ insights_installed: insightsInstalled }] } = await migrator.query(
+      "select to_regclass('imo_private.attempt_activity_days') is not null as insights_installed",
+    );
+    if (insightsInstalled) {
+      const { rows: [insightAccess] } = await runtime.query(`
+        select row_security_active('imo_private.attempt_activity_days'::regclass) as days_rls,
+               has_table_privilege('imo_private.attempt_activity_days', 'SELECT, INSERT, UPDATE') as can_use_days,
+               has_table_privilege('imo_private.attempt_activity_days', 'DELETE') as can_delete_days,
+               has_column_privilege('imo_private.attempt_answers', 'first_answered_at', 'UPDATE') as can_mark_first_answer
+      `);
+      assert.deepEqual(insightAccess, {
+        days_rls: true,
+        can_use_days: true,
+        can_delete_days: false,
+        can_mark_first_answer: true,
+      });
+    }
 
     await migrator.query("begin");
     try {

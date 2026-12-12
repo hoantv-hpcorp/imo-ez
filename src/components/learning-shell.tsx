@@ -15,6 +15,10 @@ import { usePreview, type Learner } from "./preview-context";
 import { RecoveryNotice } from "./ui-states";
 import { SignOutButton, useSignOut } from "./family-setup";
 import { LearnerEdit } from "./learner-edit";
+import { ParentHistory } from "./parent-history";
+import { ParentOverview } from "./parent-overview";
+import type { HistoryStatusFilter, LearnerDashboard, LearnerHistory } from "@/lib/insight-types";
+import { insightMessages } from "@/lib/insight-messages";
 
 const graphemes = new Intl.Segmenter("vi", { granularity: "grapheme" });
 
@@ -101,12 +105,13 @@ function AccountDataCard() {
   );
 }
 
-export function WorkspaceShell({ mode, learner, active, children, retryDueCount = 0 }: {
+export function WorkspaceShell({ mode, learner, active, children, retryDueCount = 0, pendingReviewCount = 0 }: {
   mode: "child" | "parent";
   learner: Learner;
   active: ChildSection | ParentSection;
   children: ReactNode;
   retryDueCount?: number;
+  pendingReviewCount?: number;
 }) {
   const { locale, m } = usePreview();
   const child = mode === "child";
@@ -118,7 +123,8 @@ export function WorkspaceShell({ mode, learner, active, children, retryDueCount 
       badge: key === "retry" && retryDueCount > 0 ? retryDueCount : undefined }))
     : [
       { key: "overview", label: m.overview, icon: "chart", href: `${baseParent}/overview` },
-      { key: "pending", label: m.pendingReview, icon: "eye", href: `${baseParent}/history?status=pending` },
+      { key: "pending", label: m.pendingReview, icon: "eye", href: `${baseParent}/history?status=pending`,
+        badge: pendingReviewCount > 0 ? pendingReviewCount : undefined },
       { key: "history", label: m.history, icon: "clock", href: `${baseParent}/history` },
       { key: "settings", label: m.settings, icon: "settings", href: settingsHref },
     ];
@@ -132,7 +138,7 @@ export function WorkspaceShell({ mode, learner, active, children, retryDueCount 
         <nav className="workspace-nav" aria-label={subtitle}>
           {items.map((item) => <Link key={item.key} className="workspace-nav-link" href={item.href}
             aria-current={active === item.key ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span>
-            {item.badge !== undefined && <span className="nav-badge" aria-label={retryMessages[locale].dueBadge(item.badge)}>{item.badge}</span>}</Link>)}
+            {item.badge !== undefined && <span className="nav-badge" aria-label={child ? retryMessages[locale].dueBadge(item.badge) : insightMessages[locale].pendingBadge(item.badge)}>{item.badge}</span>}</Link>)}
         </nav>
         <div className="workspace-profile">
           <Link className="button button-line switch-mode" href={child ? `${baseParent}/overview` : baseChild}>
@@ -261,8 +267,13 @@ export function ChildPage({
   );
 }
 
-export function ParentPage({ learnerId, section, settingsPanel }: {
-  learnerId?: string; section: ParentSection; settingsPanel?: ReactNode;
+export function ParentPage({ learnerId, section, settingsPanel, historyStatus = "ALL", initialDashboard = null, initialHistory = null }: {
+  learnerId?: string;
+  section: ParentSection;
+  settingsPanel?: ReactNode;
+  historyStatus?: HistoryStatusFilter;
+  initialDashboard?: LearnerDashboard | null;
+  initialHistory?: LearnerHistory | null;
 }) {
   const { locale, m, learners, live, account } = usePreview();
   const learner = learnerId ? learners.find((profile) => profile.id === learnerId) : learners[0];
@@ -281,6 +292,21 @@ export function ParentPage({ learnerId, section, settingsPanel }: {
   const accountSummary = account
     ? (account.displayName ? `${account.displayName} · ${account.email}` : account.email)
     : `${m.sampleParent} · me.na@example.com`;
+
+  if (live && section !== "settings") {
+    return (
+      <WorkspaceShell mode="parent" learner={learner} active={section}
+        pendingReviewCount={initialDashboard?.pendingReviewCount ?? initialHistory?.counts.pendingReview ?? 0}>
+        {section === "overview" ? (
+          <ParentOverview key={learner.id} learnerId={learner.id} locale={locale} title={m.overview}
+            initialDashboard={initialDashboard} />
+        ) : (
+          <ParentHistory key={`${learner.id}-${historyStatus}`} learnerId={learner.id} learnerName={learner.name}
+            locale={locale} status={historyStatus} initialHistory={initialHistory} />
+        )}
+      </WorkspaceShell>
+    );
+  }
 
   return (
     <WorkspaceShell mode="parent" learner={learner} active={section}>

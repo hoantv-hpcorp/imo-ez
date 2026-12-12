@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { studyDateOf } from "./study-day";
 
 /**
  * Maximum foreground duration credited to a single heartbeat interval.
@@ -77,6 +78,18 @@ export async function addQuestionActivityMs(
     },
     select: { questionVersionId: true },
   });
+
+  // Active paper time per study day feeds the parent dashboard (OQ-12). Intervals are capped at
+  // MAX_ACTIVITY_GAP_MS, so crediting the whole interval to the day it closes is exact enough.
+  await tx.$executeRaw`
+    insert into imo_private.attempt_activity_days
+      (attempt_id, study_date, family_id, paper_version_id, active_ms, updated_at)
+    values (${attempt.id}::uuid, ${studyDateOf(now)}::date, ${attempt.familyId}::uuid,
+      ${attempt.paperVersionId}::uuid, ${deltaMs}, ${now})
+    on conflict (attempt_id, study_date) do update
+      set active_ms = attempt_activity_days.active_ms + excluded.active_ms,
+          updated_at = excluded.updated_at
+  `;
 }
 
 /**

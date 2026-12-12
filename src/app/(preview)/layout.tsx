@@ -7,6 +7,7 @@ import { isUiPreviewEnabled } from "@/lib/ui-preview";
 import { authConfig, getVerifiedAccount } from "@/lib/supabase";
 import { getFamilyContext, listLearners } from "@/lib/family";
 import "./workspace.css";
+import "./insights.css";
 
 export default async function PreviewLayout({ children }: { children: ReactNode }) {
   const locale = await getLocale();
