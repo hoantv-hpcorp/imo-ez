@@ -7,7 +7,6 @@ import type { Locale } from "@/lib/messages";
 import {
   formatPaperTitle,
   topicLabel,
-  type AidResult,
   type AttemptMediaRef,
   type RetryAnswerResponse,
   type RetryQuestion,
@@ -16,18 +15,13 @@ import {
 import { retryMessages } from "@/lib/retry-messages";
 import { studyTimeZone } from "@/lib/study-day";
 import { Icon } from "./icons";
+import { LearningAidPanel } from "./learning-aid-panel";
 import { RecoveryNotice } from "./ui-states";
 
 type Feedback =
   | { kind: "none" }
   | { kind: "incorrect"; answer: RetryAnswerResponse; choice: string | null }
   | { kind: "correct"; answer: RetryAnswerResponse; choice: string | null };
-
-type SolutionState =
-  | { kind: "closed" }
-  | { kind: "loading" }
-  | { kind: "error" }
-  | { kind: "open"; result: AidResult };
 
 const letters = "ABCDEFGHIJ";
 
@@ -64,7 +58,9 @@ export function RetryPractice({ learnerId, locale, title }: { learnerId: string;
   const [pending, setPending] = useState(false);
   const [answerError, setAnswerError] = useState<string | null>(null);
   const [textAnswer, setTextAnswer] = useState("");
-  const [solution, setSolution] = useState<SolutionState>({ kind: "closed" });
+  // The question whose solution panel was requested, and whether it is shown.
+  const [solution, setSolution] = useState<{ questionId: string; open: boolean } | null>(null);
+  const [coachedQuestion, setCoachedQuestion] = useState<string | null>(null);
   const [nextDueAt, setNextDueAt] = useState<string | null>(null);
   const [butterfly, setButterfly] = useState(false);
   const sessionKeyRef = useRef(`retry-session-${learnerId}-${crypto.randomUUID()}`);
@@ -137,22 +133,6 @@ export function RetryPractice({ learnerId, locale, title }: { learnerId: string;
     }
   }
 
-  async function openSolution(intent: "OPEN" | "VIDEO_FALLBACK") {
-    if (!session?.sessionId || !question) return;
-    setSolution({ kind: "loading" });
-    try {
-      const result = await mutate<AidResult>(
-        "/api/learning-aids",
-        { questionId: question.questionId, retrySessionId: session.sessionId, action: "SOLUTION", intent },
-        { key: `retry-aid-${question.questionId}-${intent}-${crypto.randomUUID()}` },
-      );
-      setSolution({ kind: "open", result });
-    } catch (error) {
-      if (recoverFamilyAccess(error)) return;
-      setSolution({ kind: "error" });
-    }
-  }
-
   function tryAgain() {
     setFeedback({ kind: "none" });
     setAnswerError(null);
@@ -164,7 +144,7 @@ export function RetryPractice({ learnerId, locale, title }: { learnerId: string;
     if (index + 1 < session.questions.length) {
       setIndex(index + 1);
       setFeedback({ kind: "none" });
-      setSolution({ kind: "closed" });
+      setSolution(null);
       setTextAnswer("");
       setAnswerError(null);
       questionRef.current?.focus();
@@ -227,7 +207,7 @@ export function RetryPractice({ learnerId, locale, title }: { learnerId: string;
     ? rm.paperNumber(question.origin.paper.number)
     : formatPaperTitle(question.origin.paper, locale);
   const reviewHref = `/parent/review/${question.origin.attemptId}`;
-  const solutionResult = solution.kind === "open" ? solution.result : null;
+  const solutionPanel = solution?.questionId === question.questionId ? solution : null;
   const sessionId = session.sessionId ?? "";
 
   let correctDetail = "";
@@ -318,60 +298,37 @@ export function RetryPractice({ learnerId, locale, title }: { learnerId: string;
               {incorrect.solutionEligible ? (
                 <button
                   type="button"
-                  className="button button-line"
-                  aria-expanded={solution.kind !== "closed"}
+                  className="button aid-btn-solution"
+                  aria-expanded={Boolean(solutionPanel?.open)}
                   aria-controls="retry-solution"
-                  disabled={solution.kind === "loading"}
-                  onClick={() => {
-                    if (solution.kind === "open") setSolution({ kind: "closed" });
-                    else void openSolution("OPEN");
-                  }}
+                  onClick={() => setSolution({ questionId: question.questionId, open: !solutionPanel?.open })}
                 >
+                  <Icon name="book" />
                   {rm.solutionAction}
                 </button>
               ) : (
                 <Link className="button button-line" href={reviewHref}>{rm.reviewTogether}</Link>
               )}
             </div>
-            {solution.kind !== "closed" && (
-              <div className="retry-solution" id="retry-solution">
-                {solution.kind === "loading" && <span className="spinner" aria-hidden="true" />}
-                {solution.kind === "error" && (
-                  <div className="retry-actions">
-                    <p role="status">{rm.solutionLoadFailed}</p>
-                    <button type="button" className="button button-line" onClick={() => void openSolution("OPEN")}>{rm.tryAgain}</button>
-                  </div>
-                )}
-                {solutionResult?.kind === "VIDEO" && (
-                  <div className="retry-actions">
-                    <a className="button button-line" href={solutionResult.video.url} target="_blank" rel="noopener noreferrer">
-                      {rm.videoLink}
-                    </a>
-                    {solutionResult.textAvailable && (
-                      <button type="button" className="button button-line" onClick={() => void openSolution("VIDEO_FALLBACK")}>
-                        {rm.readSolution}
-                      </button>
-                    )}
-                  </div>
-                )}
-                {solutionResult?.kind === "WRITTEN" && (
-                  <>
-                    <p lang={solutionResult.language} className="retry-solution-text">{solutionResult.text}</p>
-                    {solutionResult.figures.map((figure) => (
-                      <RetryMedia key={figure.mediaId} media={figure} sessionId={sessionId} />
-                    ))}
-                  </>
-                )}
-                {solutionResult?.kind === "UNAVAILABLE" && (
-                  <div className="retry-actions">
-                    <p role="status">{rm.solutionUnavailable}</p>
-                    <Link className="button button-line" href={reviewHref}>{rm.reviewTogether}</Link>
-                  </div>
-                )}
-                {(solutionResult?.kind === "VIDEO" || solutionResult?.kind === "WRITTEN") && (
-                  <p className="retry-coached-note">{rm.coachedNote}</p>
-                )}
-              </div>
+            {solutionPanel && (
+              <>
+                <LearningAidPanel
+                  key={question.questionId}
+                  id="retry-solution"
+                  action="SOLUTION"
+                  context={{ retrySessionId: sessionId }}
+                  questionId={question.questionId}
+                  number={question.origin.number}
+                  locale={locale}
+                  visible={solutionPanel.open}
+                  onClose={() => setSolution({ questionId: question.questionId, open: false })}
+                  onContent={() => setCoachedQuestion(question.questionId)}
+                />
+                {coachedQuestion === question.questionId
+                  ? <p className="retry-coached-note">{rm.coachedNote}</p>
+                  // A generated solution can fail, so parent review stays within reach (OQ-08).
+                  : <p><Link href={reviewHref}>{rm.reviewTogether}</Link></p>}
+              </>
             )}
           </div>
         )}

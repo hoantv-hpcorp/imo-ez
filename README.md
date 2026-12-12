@@ -55,6 +55,8 @@ Copy-Item .env.example .env.local
 | `NEXT_PUBLIC_SUPABASE_URL` | Public Supabase project URL for Auth. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public Supabase publishable key for Auth. |
 | `SUPABASE_STORAGE_SECRET_KEY` | Server-only Supabase secret key for authorized `/api/media/[id]` reads from private `exam-media` Storage. |
+| `OPENAI_API_KEY` | Server-only OpenAI key for question explanations and AI solutions. |
+| `OPENAI_MODEL` | OpenAI model with image input and structured output. |
 
 Use the values for the relevant environment and keep filled-in `.env.local` files out of version control. Follow the environment guide to set up Supabase, run migrations and verify database and Storage access. [Environment setup](../docs/environments.md)
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClientApiError, mutate, readApi, recoverFamilyAccess } from "@/lib/client-api";
+import { aidMessages } from "@/lib/aid-messages";
 import { paperMessages } from "@/lib/paper-messages";
 import { retryMessages } from "@/lib/retry-messages";
 import {
@@ -13,6 +14,7 @@ import {
   type AcceptedAnswerAddResponse,
   type AcceptedAnswerEntry,
   type AcceptedAnswerRemoveResponse,
+  type AidAction,
   type AttemptChoiceOption,
   type OverrideVerdictValue,
   type ParentNoteSummary,
@@ -22,6 +24,7 @@ import {
   type SystemVerdictValue,
 } from "@/lib/paper-types";
 import { Icon } from "./icons";
+import { LearningAidPanel } from "./learning-aid-panel";
 import { WorkspaceShell } from "./learning-shell";
 import { usePreview, type Learner } from "./preview-context";
 
@@ -163,6 +166,7 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
   const { locale, learners } = usePreview();
   const pm = paperMessages[locale];
   const rm = retryMessages[locale];
+  const am = aidMessages[locale];
 
   const [snapshot, setSnapshot] = useState<ReviewSnapshot>(initialSnapshot);
   const [draft, setDraft] = useState<DraftMap>(() => draftFromSnapshot(initialSnapshot));
@@ -185,6 +189,8 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
     return initial;
   });
 
+  // A requested panel is present in this map; the value says whether it is shown.
+  const [aidPanels, setAidPanels] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -295,6 +301,10 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
   }, [draft, filter, preview.verdictByQuestion, snapshot.questions]);
 
   const toggleOpen = useCallback((questionId: string) => {
+    // Closing a row unmounts its panels, so forget them and stop any video or speech.
+    setAidPanels((prev) => Object.fromEntries(
+      Object.entries(prev).filter(([panel]) => !panel.endsWith(questionId)),
+    ));
     setOpenIds((prev) => ({ ...prev, [questionId]: !prev[questionId] }));
   }, []);
 
@@ -918,7 +928,43 @@ export function ParentReview({ initialSnapshot }: { initialSnapshot: ReviewSnaps
                             formatPoints(q.points),
                           )}
                         </span>
+
+                        <div className="review-aid-actions">
+                          {(["EXPLAIN", "SOLUTION"] as AidAction[]).map((action) => {
+                            const panel = `${action}-${q.questionId}`;
+                            return (
+                              <button
+                                key={action}
+                                type="button"
+                                className={`button button-sm ${action === "EXPLAIN" ? "aid-btn-explain" : "aid-btn-solution"}`}
+                                aria-expanded={Boolean(aidPanels[panel])}
+                                aria-controls={`aid-${panel}`}
+                                onClick={() => setAidPanels((prev) => ({ ...prev, [panel]: !prev[panel] }))}
+                              >
+                                <Icon name={action === "EXPLAIN" ? "sparkle" : "book"} />
+                                {action === "EXPLAIN" ? am.explainAction : am.solutionAction}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
+
+                      {(["SOLUTION", "EXPLAIN"] as AidAction[]).map((action) => {
+                        const panel = `${action}-${q.questionId}`;
+                        return aidPanels[panel] !== undefined && (
+                          <LearningAidPanel
+                            key={action}
+                            id={`aid-${panel}`}
+                            action={action}
+                            context={{ attemptId: snapshot.attemptId }}
+                            questionId={q.questionId}
+                            number={q.number}
+                            locale={locale}
+                            visible={aidPanels[panel]}
+                            onClose={() => setAidPanels((prev) => ({ ...prev, [panel]: false }))}
+                          />
+                        );
+                      })}
 
                       <div className="review-retry-assign">
                         <button

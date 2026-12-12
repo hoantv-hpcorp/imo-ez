@@ -389,16 +389,30 @@ export type RetryAnswerResponse = {
   nextDueAt: string | null;
 };
 
-export type RetryAidVideo = {
+export type AidAction = "EXPLAIN" | "SOLUTION";
+export type AidIntent = "OPEN" | "VIDEO_FALLBACK" | "GENERATE" | "REGENERATE";
+export type AidVote = "UP" | "DOWN";
+
+export type AidVideo = {
   url: string;
   title: string | null;
   channel: string | null;
+  durationSeconds: number | null;
+  timestamps: { seconds: number; label: string }[];
 };
 
+export type AidSection = { language: "vi" | "en"; text: string };
+
 export type AidResult =
-  | { kind: "VIDEO"; video: RetryAidVideo; textAvailable: boolean }
-  | { kind: "WRITTEN"; source: "IMPORTED"; text: string; language: "vi" | "en"; figures: AttemptMediaRef[] }
-  | { kind: "UNAVAILABLE"; code: "NO_SOLUTION" };
+  /** `fallback` names what the written recovery action does if playback fails. */
+  | { kind: "VIDEO"; video: AidVideo; fallback: "READ" | "GENERATE" | null }
+  | { kind: "WRITTEN"; source: "IMPORTED"; sections: AidSection[]; figures: AttemptMediaRef[] }
+  | { kind: "WRITTEN"; source: "AI"; responseId: string; sections: AidSection[]; vote: AidVote | null }
+  | { kind: "GENERATE_AVAILABLE" }
+  | { kind: "PENDING"; requestId: string }
+  | { kind: "UNAVAILABLE"; code: "NO_SOLUTION" | "AI_UNAVAILABLE" | "GENERATION_FAILED" | "SOLUTION_INVALID" };
+
+export type AidRatingResponse = { responseId: string; vote: AidVote; updatedAt: string };
 
 export type AcceptedAnswerListResponse = {
   questionId: string;

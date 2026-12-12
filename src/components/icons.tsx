@@ -28,6 +28,9 @@ const paths = {
   check: <path d="m5 13 4.5 4.5L19 7" />,
   down: <path d="m6 9 6 6 6-6" />,
   sparkle: <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z" />,
+  play: <path d="M7 4v16l13-8z" />,
+  up: <path d="M7 10v10H4V10zM7 10l4-7c1.5 0 2.5 1 2.2 2.6L12.6 9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7" />,
+  downvote: <path d="M17 14V4h3v10zM17 14l-4 7c-1.5 0-2.5-1-2.2-2.6l.6-3.4H5a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 6.2 4H17" />,
 };
 
 export type IconName = keyof typeof paths;

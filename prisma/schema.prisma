@@ -22,6 +22,9 @@ model Account {
   acceptedAnswers  AcceptedAnswer[]      @relation("AcceptedAnswerCreator")
   paperAssignments PaperAssignment[]     @relation("PaperAssignmentActor")
   parentNotes      ParentNote[]          @relation("ParentNoteAuthor")
+  aiGenerations    AiGeneration[]
+  aidRequests      AidRequest[]
+  aiRatings        AiRating[]
 
   @@map("accounts")
   @@schema("imo_private")
@@ -45,6 +48,7 @@ model Family {
   parentNotes      ParentNote[]
   retryItems       RetryItem[]
   retrySessions    RetrySession[]
+  aidRequests      AidRequest[]
 
   @@index([purgeAt])
   @@map("families")
@@ -303,6 +307,10 @@ model QuestionVersion {
   media           QuestionMedia[]
   acceptedAnswers AcceptedAnswer[]
   retryItems      RetryItem[]
+  aiResponses     AiResponse[]
+  aiCacheEntries  AiCacheEntry[]
+  aiGenerations   AiGeneration[]
+  aidRequests     AidRequest[]
 
   @@unique([paperId, sourceId, fingerprint])
   @@map("question_versions")
@@ -406,6 +414,7 @@ model Attempt {
   retrySources          RetrySource[]
   fulfilledAssignments  PaperAssignment[]        @relation("FulfilledAssignment")
   retrySessionItems     RetrySessionItem[]
+  aidRequests           AidRequest[]
 
   @@unique([id, familyId, paperVersionId])
   @@unique([learnerId, paperId, attemptNumber])
@@ -750,6 +759,7 @@ model RetrySession {
   learner            Learner            @relation(fields: [learnerId, familyId], references: [id, familyId], onDelete: Cascade)
   items              RetrySessionItem[]
   responses          RetryResponse[]
+  aidRequests AidRequest[]
 
   @@unique([id, familyId])
   @@index([familyId])
@@ -807,5 +817,107 @@ model RetryResponse {
   @@index([retryItemId, familyId])
   @@index([retryItemId, answeredAt])
   @@map("retry_responses")
+  @@schema("imo_private")
+}
+
+model AiResponse {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  questionVersionId String          @map("question_version_id") @db.Uuid
+  action            String
+  language          String
+  version           Int
+  sections          Json
+  model             String
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  cacheEntries      AiCacheEntry[]
+  generations       AiGeneration[]
+  ratings           AiRating[]
+
+  @@unique([questionVersionId, action, language, version])
+  @@map("ai_responses")
+  @@schema("imo_private")
+}
+
+model AiCacheEntry {
+  questionVersionId String          @map("question_version_id") @db.Uuid
+  action            String
+  language          String
+  responseId        String          @map("response_id") @db.Uuid
+  updatedAt         DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
+  questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  response          AiResponse      @relation(fields: [responseId], references: [id], onDelete: Restrict)
+
+  @@id([questionVersionId, action, language])
+  @@index([responseId])
+  @@map("ai_cache_entries")
+  @@schema("imo_private")
+}
+
+model AiGeneration {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId         String          @map("account_id") @db.Uuid
+  questionVersionId String          @map("question_version_id") @db.Uuid
+  action            String
+  language          String
+  quotaDay          DateTime        @map("quota_day") @db.Date
+  status            String          @default("PENDING")
+  countsQuota       Boolean         @default(true) @map("counts_quota")
+  failureCode       String?         @map("failure_code")
+  responseId        String?         @map("response_id") @db.Uuid
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt         DateTime        @map("expires_at") @db.Timestamptz(6)
+  account           Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  response          AiResponse?     @relation(fields: [responseId], references: [id], onDelete: Restrict)
+  requests          AidRequest[]
+
+  @@unique([questionVersionId, action, language], map: "ai_generations_pending_key", where: { status: "PENDING" })
+  @@index([accountId, quotaDay])
+  @@index([questionVersionId, action, language])
+  @@index([responseId])
+  @@map("ai_generations")
+  @@schema("imo_private")
+}
+
+model AidRequest {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId         String          @map("account_id") @db.Uuid
+  familyId          String          @map("family_id") @db.Uuid
+  attemptId         String?         @map("attempt_id") @db.Uuid
+  retrySessionId    String?         @map("retry_session_id") @db.Uuid
+  questionVersionId String          @map("question_version_id") @db.Uuid
+  generationId      String          @map("generation_id") @db.Uuid
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  account           Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  family            Family          @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  attempt           Attempt?        @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  retrySession      RetrySession?   @relation(fields: [retrySessionId], references: [id], onDelete: Cascade)
+  questionVersion   QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
+  generation        AiGeneration    @relation(fields: [generationId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([familyId])
+  @@index([attemptId])
+  @@index([retrySessionId])
+  @@index([questionVersionId])
+  @@index([generationId])
+  @@map("aid_requests")
+  @@schema("imo_private")
+}
+
+model AiRating {
+  responseId String     @map("response_id") @db.Uuid
+  accountId  String     @map("account_id") @db.Uuid
+  action     String
+  language   String
+  vote       String
+  updatedAt  DateTime   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  response   AiResponse @relation(fields: [responseId], references: [id], onDelete: Restrict)
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@id([responseId, accountId])
+  @@index([accountId])
+  @@map("ai_ratings")
   @@schema("imo_private")
 }

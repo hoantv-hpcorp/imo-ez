@@ -6,8 +6,8 @@ import { databaseNow, isRecord, parseHints, parseOptions } from "./attempts";
 import { requireMembership } from "./family";
 import { familyCommand, inputId, resourceId } from "./family-commands";
 import { gradeQuestionResponse, normalizeFreeText, toCents } from "./grading";
+import { readRetrySolution, solutionAvailable } from "./learning-aids";
 import type {
-  AidResult,
   AttemptAnswerValue,
   AttemptChoiceOption,
   AttemptFigure,
@@ -69,44 +69,6 @@ function hintFor(content: unknown, media: MediaRow[], step: number): RetryHint |
 
 function hintCount(content: unknown): number {
   return parseHints(isRecord(content) ? content.hints : undefined).length;
-}
-
-type StoredSolution = {
-  text: string | null;
-  video: { url: string; title: string | null; channel: string | null } | null;
-};
-
-function parseSolution(raw: unknown): StoredSolution {
-  if (!isRecord(raw)) return { text: null, video: null };
-  const text = typeof raw.text === "string" && raw.text.trim() ? raw.text : null;
-  const rawVideo = isRecord(raw.video) ? raw.video : null;
-  const url = rawVideo && typeof rawVideo.url === "string" && rawVideo.url.trim() ? rawVideo.url.trim() : null;
-  return {
-    text,
-    video: url
-      ? {
-        url,
-        title: typeof rawVideo?.title === "string" ? rawVideo.title : null,
-        channel: typeof rawVideo?.channel === "string" ? rawVideo.channel : null,
-      }
-      : null,
-  };
-}
-
-async function readRetrySolution(
-  tx: Prisma.TransactionClient,
-  sessionId: string,
-  questionId: string,
-): Promise<{ eligible: boolean; solution: StoredSolution } | null> {
-  const [row] = await tx.$queryRaw<{ eligible: boolean; solution: unknown }[]>`
-    select eligible, solution from imo_private.retry_session_solution(${sessionId}::uuid, ${questionId}::uuid)
-  `;
-  if (!row) return null;
-  return { eligible: row.eligible, solution: parseSolution(row.solution) };
-}
-
-function usable(solution: StoredSolution): boolean {
-  return Boolean(solution.text || solution.video);
 }
 
 type SourceRow = { kind: RetrySourceKind; attemptId: string; cycle: number; createdAt: Date };
@@ -528,7 +490,7 @@ export function answerRetryQuestion(
         questionId: qv.id,
         verdict,
         hint,
-        solutionEligible: Boolean(solution?.eligible && usable(solution.solution)),
+        solutionEligible: Boolean(solution?.eligible && await solutionAvailable(tx, qv.id, solution.solution)),
         coached,
         streakAdvanced,
         correctStreak,
@@ -537,76 +499,6 @@ export function answerRetryQuestion(
         completed: verdict === "CORRECT",
         nextDueAt: current?.status === "ACTIVE" ? current.dueAt.toISOString() : null,
       };
-    },
-  );
-}
-
-type AidIntent = "OPEN" | "VIDEO_FALLBACK";
-
-function parseAidRequest(body: Record<string, unknown>) {
-  const fields: Record<string, string> = {};
-  const questionId = inputId(body.questionId, "questionId");
-  if (body.attemptId !== undefined) fields.attemptId = "UNSUPPORTED_CONTEXT";
-  if (body.retrySessionId === undefined) fields.retrySessionId = "REQUIRED";
-  if (body.action !== "SOLUTION") fields.action = "UNSUPPORTED_ACTION";
-  const intent = body.intent;
-  if (intent !== "OPEN" && intent !== "VIDEO_FALLBACK") fields.intent = "UNSUPPORTED_INTENT";
-  if (Object.keys(fields).length > 0) throw new ApiProblem(422, "INVALID_INPUT", { fields });
-  return { questionId, retrySessionId: inputId(body.retrySessionId, "retrySessionId"), intent: intent as AidIntent };
-}
-
-/**
- * Open the imported solution for a retry question after an incorrect response in the session
- * (FR-22, FR-24). Delivering content marks the question as coached for the rest of the session
- * and the study day. AI generation and the review context arrive with L2.
- */
-export function openRetrySolution(
-  account: VerifiedAccount,
-  body: Record<string, unknown>,
-  key: string,
-): Promise<AidResult> {
-  const { questionId, retrySessionId, intent } = parseAidRequest(body);
-
-  return familyCommand<AidResult>(
-    account,
-    { action: "LEARNING_AID", key, input: { questionId, retrySessionId, action: "SOLUTION", intent } },
-    async (tx, member) => {
-      const sessionItem = await tx.retrySessionItem.findFirst({
-        where: { sessionId: retrySessionId, familyId: member.familyId, questionVersionId: questionId },
-        select: { retryItemId: true, revealedAt: true },
-      });
-      if (!sessionItem) throw new ApiProblem(404, "NOT_FOUND");
-      const read = await readRetrySolution(tx, retrySessionId, questionId);
-      if (!read) throw new ApiProblem(404, "NOT_FOUND");
-      if (!read.eligible) throw new ApiProblem(409, "RETRY_SOLUTION_LOCKED");
-
-      const { solution } = read;
-      let result: AidResult;
-      if (intent === "OPEN" && solution.video) {
-        result = { kind: "VIDEO", video: solution.video, textAvailable: solution.text != null };
-      } else if (solution.text) {
-        const figures = await tx.questionMedia.findMany({
-          where: { questionVersionId: questionId, purpose: { in: ["SOLUTION_SNAPSHOT", "SOLUTION_FIGURE"] } },
-          orderBy: [{ purpose: "asc" }, { position: "asc" }],
-          select: questionMediaSelect,
-        });
-        result = { kind: "WRITTEN", source: "IMPORTED", text: solution.text, language: "vi", figures: figures.map(mediaRef) };
-      } else {
-        return { kind: "UNAVAILABLE", code: "NO_SOLUTION" };
-      }
-
-      const now = await databaseNow(tx);
-      if (!sessionItem.revealedAt) {
-        await tx.retrySessionItem.update({
-          where: { sessionId_retryItemId: { sessionId: retrySessionId, retryItemId: sessionItem.retryItemId } },
-          data: { revealedAt: now },
-        });
-      }
-      await tx.retryItem.updateMany({
-        where: { id: sessionItem.retryItemId, familyId: member.familyId },
-        data: { coachedDay: studyDateValue(studyDateOf(now)), updatedAt: now },
-      });
-      return result;
     },
   );
 }
